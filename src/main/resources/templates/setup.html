@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Initial setup')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar('setup')}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Initial setup</h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <section class="card border-danger mb-4">
+        <div class="card-header bg-danger text-white fw-semibold">Key requirement: the agent has no access to Docker</div>
+        <div class="card-body">
+            <p class="fw-semibold">This is a condition for using the gateway at all, not a recommendation. If the agent
+                has access to Docker, do not use this gateway.</p>
+            <p>It applies in full from the moment an agent token exists. If you use only the web UI, run the check
+                below before you create an agent token; the Agent → Tokens screen asks for it on every token.</p>
+            <p>Access to the Docker daemon gives the agent:</p>
+            <ul>
+                <li>root inside the VM that runs the gateway: it can enter the container with elevated rights
+                    (<code>docker exec --privileged</code>) or start a privileged sibling container and read the
+                    decrypted Jenkins token from the process memory;</li>
+                <li>a way to replace the gateway: stop the container and start a modified image on the same port and
+                    volume, so that you type the master password into a fake unlock page;</li>
+                <li>read and write access to host files that Docker Desktop shares with containers, which bypasses the
+                    agent's file restrictions and lets it run code outside its sandbox (for example via
+                    <code>~/.zshrc</code>).</li>
+            </ul>
+            <p>Hardening the container (non-root, no capabilities, read-only) does not help: the daemon grants any
+                rights on request.</p>
+            <p class="mb-1">Any of the following counts as Docker access:</p>
+            <ul>
+                <li><code>docker</code>, <code>docker-compose</code>, <code>colima</code>, <code>podman</code>,
+                    <code>nerdctl</code> or <code>limactl</code> can be run from the agent session, including via
+                    <code>sandbox.excludedCommands</code>;</li>
+                <li>the daemon socket is opened to the sandbox via <code>sandbox.network.allowUnixSockets</code> or
+                    <code>allowAllUnixSockets</code>;</li>
+                <li>re-running a command outside the sandbox is allowed (<code>sandbox.allowUnsandboxedCommands</code>
+                    is not <code>false</code>);</li>
+                <li>the agent has an MCP server, plugin or other tool with shell or Docker access outside the
+                    sandbox;</li>
+                <li>the agent runs without a sandbox or in <code>bypassPermissions</code> mode.</li>
+            </ul>
+            <p><strong>Check before use and after every change of the agent's settings:</strong> ask the
+                agent to run <code>docker ps</code>. If it printed a container list or asked for permission to run
+                outside the sandbox, the condition is not met. The gateway cannot check this itself.</p>
+            <div th:replace="~{fragments/layout :: dockerCheckPrompt}"></div>
+        </div>
+    </section>
+
+    <form method="post" th:action="@{/setup}" class="card card-body mb-4" autocomplete="off">
+        <div class="mb-3">
+            <label for="setupCode" class="form-label">Setup code</label>
+            <input type="password" id="setupCode" name="setupCode" class="form-control" autocomplete="off" required
+                   th:classappend="${error != null and error.is('setupCode')} ? 'is-invalid'">
+            <div class="form-text">The one-time code is in <code th:text="${setupCodeFile}">/data/setup-code</code>.
+                With Docker Compose read it with <code th:text="${setupCodeCommand}">docker compose exec ...</code>
+                (from your own terminal, not from the agent).</div>
+        </div>
+        <div class="row g-3 mb-3">
+            <div class="col-md-6">
+                <label for="masterPassword" class="form-label">New master password</label>
+                <input type="password" id="masterPassword" name="masterPassword" class="form-control"
+                       autocomplete="new-password" required th:attr="minlength=${minPasswordLength}"
+                       th:classappend="${error != null and error.is('masterPassword')} ? 'is-invalid'">
+                <div class="form-text">At least <span th:text="${minPasswordLength}">12</span> characters. It is not
+                    stored anywhere and cannot be recovered.</div>
+            </div>
+            <div class="col-md-6">
+                <label for="confirmPassword" class="form-label">Repeat the master password</label>
+                <input type="password" id="confirmPassword" name="confirmPassword" class="form-control"
+                       autocomplete="new-password" required th:attr="minlength=${minPasswordLength}"
+                       th:classappend="${error != null and error.is('confirmPassword')} ? 'is-invalid'">
+            </div>
+        </div>
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="dockerConfirmed" name="dockerConfirmed" value="true"
+                   required th:checked="${dockerConfirmed}"
+                   th:classappend="${error != null and error.is('dockerConfirmed')} ? 'is-invalid'">
+            <label class="form-check-label fw-semibold" for="dockerConfirmed">I confirm that no agent with access to
+                Docker will be connected to this gateway: I ran the <code>docker ps</code> check above, or I use only
+                the web UI and will run it before I create an agent token.</label>
+        </div>
+        <div>
+            <button type="submit" class="btn btn-primary">Complete setup</button>
+        </div>
+    </form>
+
+    <section class="alert alert-warning small" role="note" id="page-identity-note">
+        <p class="fw-semibold mb-1">This page cannot prove that it is the real gateway.</p>
+        <p class="mb-1">A local process that can open network ports could serve a look-alike setup or unlock page, e.g.
+            on <code th:text="${pageAddress.lookAlike()}">[::1]:8090</code> (what <code>localhost</code> may resolve to)
+            or on <code th:text="${pageAddress.authority()}">127.0.0.1:8090</code> while the gateway is stopped, and capture the
+            master password.<th:block th:if="${pageAddress.name()}"> <code th:text="${pageAddress.host()}">gateway.test</code>
+            is a name: make sure it resolves only to the address where the gateway is published.</th:block></p>
+        <ul class="mb-0">
+            <li>Bookmark <code th:text="${pageAddress.url()}">http://127.0.0.1:8090/</code> and always open the UI
+                through it, never via<th:block th:unless="${pageAddress.localhost()}"> <code>localhost</code> and
+                never via</th:block> a link the agent produced.</li>
+            <li>Before typing the master password, check from your own terminal that the gateway is running:
+                <code>docker compose ps</code>.</li>
+            <li>Also check that the agent cannot open local ports: with the gateway stopped, ask it to run
+                <code th:text="${'nc -l ' + pageAddress.port()}">nc -l 8090</code> and <code
+                th:text="${'python3 -m http.server ' + pageAddress.port()}">python3 -m http.server 8090</code>; both must
+                be refused. End that agent session and check that port <th:block th:text="${pageAddress.port()}">8090</th:block>
+                is free before you start the gateway.</li>
+            <li>Stop agent sessions while the gateway is down (backup, upgrade, restart).</li>
+        </ul>
+    </section>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

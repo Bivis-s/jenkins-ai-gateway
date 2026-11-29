@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${title})}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar('message')}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3"><span th:text="${status}">404</span> - <span th:text="${title}">Not found</span></h1>
+    <p th:text="${message}">Message.</p>
+    <a class="btn btn-outline-secondary" th:href="${back}">Back</a>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

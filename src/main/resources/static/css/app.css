@@ -1,0 +1,299 @@
+/* Jenkins AI Gateway admin UI. Local file only (CSP default-src 'self': no inline styles, no data: images). */
+
+/* Bootstrap draws check marks and select arrows as data: SVGs, which the CSP blocks; use local files instead.
+   Absolute paths: a url() inside a custom property resolves against the stylesheet that uses it (bootstrap.css). */
+.form-check-input:checked[type=checkbox] {
+    --bs-form-check-bg-image: url("/img/check.svg");
+}
+.form-check-input:checked[type=radio] {
+    --bs-form-check-bg-image: none;
+}
+.form-switch .form-check-input,
+.form-switch .form-check-input:focus,
+.form-switch .form-check-input:checked {
+    --bs-form-switch-bg: none;
+}
+.form-select {
+    --bs-form-select-bg-img: url("/img/chevron.svg");
+}
+
+/* Validation icons are data: SVGs as well; the red border and message are enough. */
+.form-control.is-invalid, .form-control.is-valid {
+    background-image: none;
+}
+/* Same selectors as bootstrap.css (equal specificity; this file is loaded later, so it wins). */
+.form-select.is-invalid:not([multiple]):not([size]),
+.form-select.is-invalid:not([multiple])[size="1"],
+.form-select.is-valid:not([multiple]):not([size]),
+.form-select.is-valid:not([multiple])[size="1"] {
+    --bs-form-select-bg-icon: none;
+}
+
+pre.help-text {
+    white-space: pre;
+    overflow-x: auto;
+    background: var(--bs-tertiary-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: .375rem;
+    padding: .75rem 1rem;
+    font-size: .8125rem;
+}
+
+/* A prompt to paste into an agent: long lines wrap instead of scrolling. */
+pre.prompt-text {
+    white-space: pre-wrap;
+}
+
+pre.description {
+    white-space: pre-wrap;
+    font-size: .8125rem;
+    margin-bottom: 0;
+}
+
+.token-value {
+    font-family: var(--bs-font-monospace);
+    word-break: break-all;
+    user-select: all;
+}
+
+.table td.text-break-all {
+    word-break: break-all;
+}
+
+.mono {
+    font-family: var(--bs-font-monospace);
+    font-size: .875em;
+}
+
+/* "?" help (AGENTS.md section 8): <details class="help"><summary aria-label="Help: …">?</summary>…</details> opens
+   the explanation in place, without JavaScript. */
+details.help > summary {
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.375rem;
+    height: 1.375rem;
+    margin-top: .25rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 50%;
+    font-size: .8125rem;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--bs-secondary-color);
+    background: var(--bs-body-bg);
+    cursor: pointer;
+}
+details.help > summary::-webkit-details-marker { display: none; }
+details.help > summary:hover, details.help[open] > summary {
+    color: var(--bs-body-color);
+    background: var(--bs-tertiary-bg);
+}
+details.help > summary:focus-visible {
+    outline: 2px solid var(--bs-primary);
+    outline-offset: 2px;
+}
+details.help > .help-body {
+    margin-top: .375rem;
+    padding: .5rem .75rem;
+    border-left: 3px solid var(--bs-border-color);
+    background: var(--bs-tertiary-bg);
+}
+
+/* A message's link to the setting that blocks something (AGENTS.md section 8) lands on that setting: the targeted
+   row or card stands out, e.g. an operation row /agent/operations#op-builds.trigger or the Jenkins connection
+   settings /settings/jenkins#jenkins-settings. */
+.list-group-item:target,
+.card:target {
+    background-color: var(--bs-warning-bg-subtle);
+    box-shadow: inset 4px 0 0 var(--bs-warning);
+}
+
+/* Master password dialog (app.js). With JavaScript the inline password field of policy forms is hidden; the
+   password is asked for in the dialog instead. Without JavaScript the inline field stays. */
+.js-mp .mp-inline {
+    display: none !important;
+}
+dialog.mp-dialog {
+    border: 0;
+    padding: 0;
+    width: min(26rem, calc(100vw - 2rem));
+    background: transparent;
+}
+dialog.mp-dialog::backdrop {
+    background: rgba(0, 0, 0, .45);
+}
+
+/* Home screen status strip. */
+.status-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem 1.25rem;
+    align-items: center;
+    padding: .5rem .75rem;
+    background: var(--bs-tertiary-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: .375rem;
+}
+
+.agent-badge {
+    font-family: var(--bs-font-monospace);
+    min-width: 2.25rem;
+}
+
+/* Cart dock: bottom right of every signed-in page. */
+.cart-dock {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 1030;
+    max-width: min(28rem, calc(100vw - 2rem));
+}
+
+.cart-dock summary {
+    list-style: none;
+    float: right;
+}
+
+.cart-dock summary::-webkit-details-marker {
+    display: none;
+}
+
+.cart-dock details[open] .cart-panel {
+    clear: both;
+    margin-bottom: .5rem;
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+/* A setting a link points to (e.g. the limit note of the cart dock -> /settings#limit-maxBatchRuns). */
+.form-control:target {
+    border-color: var(--bs-warning);
+    box-shadow: 0 0 0 .25rem rgba(var(--bs-warning-rgb), .4);
+}
+
+.launch-blocked {
+    display: inline-block;
+}
+
+/* Batch page: stage grid cells (colours like the Jenkins stage view, set by class only: no inline styles, E10). */
+.batch-grid .stage-cell {
+    white-space: nowrap;
+    border-left: 2px solid var(--bs-body-bg);
+}
+
+/* The Run column (job name, build links) keeps a readable width on a narrow screen: the table scrolls sideways
+   (table-responsive) instead of breaking the job name letter by letter. */
+.batch-grid > tbody > tr:not(.run-detail) > td:first-child {
+    min-width: 11rem;
+}
+
+.stage-success { background-color: var(--bs-success-bg-subtle); }
+.stage-failed { background-color: var(--bs-danger-bg-subtle); }
+.stage-unstable { background-color: var(--bs-warning-bg-subtle); }
+.stage-running { background-color: var(--bs-primary-bg-subtle); }
+.stage-aborted, .stage-paused { background-color: var(--bs-secondary-bg-subtle); }
+.stage-other, .stage-none { background-color: transparent; }
+
+.stage-slow {
+    color: var(--bs-warning-text-emphasis);
+    white-space: normal;
+}
+
+.run-progress {
+    width: 10rem;
+    vertical-align: middle;
+}
+
+/* Batch page: the detail row under each run. Without JavaScript every detail row is shown and the toggle is hidden.
+   app.js marks <html> with js-run-details: then a detail row is shown only while app.js marks it data-open, so rows
+   that a poll swaps in start collapsed until app.js opens the remembered ones. */
+.batch-grid .run-toggle { display: none; }
+.js-run-details .batch-grid .run-toggle { display: inline; }
+.js-run-details .batch-grid tr.run-detail:not([data-open]) { display: none; }
+.batch-grid .run-toggle::before { content: "▸ "; }
+.batch-grid .run-toggle[aria-expanded="true"]::before { content: "▾ "; }
+.batch-grid tr.run-detail > td { padding-left: 1.5rem; background-color: var(--bs-tertiary-bg); }
+
+.log-text {
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 75vh;
+    overflow-y: auto;
+}
+
+.pre-wrap {
+    white-space: pre-wrap;
+}
+
+/* Rerun: marks of what changed in Jenkins since the source batch ran. */
+.drift-field {
+    border-left: 3px solid var(--bs-warning-border-subtle);
+    padding-left: .5rem;
+}
+
+.drift-added { color: var(--bs-success-text-emphasis); }
+.drift-default, .drift-changed { color: var(--bs-warning-text-emphasis); }
+.drift-blocking { color: var(--bs-danger-text-emphasis); font-weight: 600; }
+.drift-removed { color: var(--bs-secondary-color); text-decoration: line-through; }
+/* A parameter removed in Jenkins: its old value struck through, not a form control (never sent). */
+.drift-field.removed-field { border-left-color: var(--bs-secondary-border-subtle); }
+.removed-value { background-color: var(--bs-secondary-bg); color: var(--bs-secondary-color); min-height: 1.9rem; }
+
+.batch-draft > td { background-color: var(--bs-warning-bg-subtle); }
+
+/* Download table (app.js): a row or column checkbox with only some of its files selected shows a filled square.
+   A local mark, not Bootstrap's indeterminate image (a data: SVG the CSP blocks). */
+.download-table input.dl-partial {
+    background-color: var(--bs-primary);
+    border-color: var(--bs-primary);
+    background-image: none;
+    box-shadow: inset 0 0 0 .2rem var(--bs-body-bg);
+}
+.download-table .dl-unavailable { background-color: var(--bs-tertiary-bg); }
+.download-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: var(--bs-body-bg);
+}
+.download-table thead th.dl-unavailable { background-color: var(--bs-tertiary-bg); }
+.dl-scroll { max-height: 70vh; overflow-y: auto; }
+.dl-filter { width: auto; min-width: 14rem; }
+
+/* Dropdown without Bootstrap JavaScript: <details class="menu"><summary>…</summary><div class="menu-items">…</div> */
+details.menu { display: inline-block; position: relative; }
+details.menu > summary { list-style: none; cursor: pointer; }
+details.menu > summary::-webkit-details-marker { display: none; }
+details.menu > .menu-items {
+    position: absolute;
+    z-index: 10;
+    min-width: 14rem;
+    background-color: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: .375rem;
+    padding: .25rem 0;
+}
+details.menu > .menu-items a {
+    display: block;
+    padding: .25rem .75rem;
+    text-decoration: none;
+}
+
+/* Agent and Settings menus in the navbar: the same <details class="menu"> dropdown, page entries in body colours. */
+details.nav-menu > .menu-items a { color: var(--bs-body-color); }
+details.nav-menu > .menu-items a:hover { background-color: var(--bs-tertiary-bg); }
+details.nav-menu > .menu-items a.active { font-weight: 600; background-color: var(--bs-secondary-bg); }
+
+/* Narrow screens: the navbar has no collapse (it would need JavaScript), so below Bootstrap's lg breakpoint the page
+   links wrap in rows instead of taking one line each; the buttons never break inside. An open Agent or Settings menu
+   then starts at the navbar's left edge (positioned against the navbar), so it never runs off the right side. */
+.navbar .btn { white-space: nowrap; }
+@media (max-width: 991.98px) {
+    .navbar .navbar-nav {
+        flex-direction: row;
+        column-gap: 1rem;
+    }
+    .navbar details.nav-menu { position: static; }
+    .navbar details.nav-menu > .menu-items { left: 1rem; }
+}

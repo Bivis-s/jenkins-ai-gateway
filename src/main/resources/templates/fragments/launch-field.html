@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* One parameter field of the launch form, with its per-run overrides. Names, choices, defaults and descriptions come
+     from Jenkins: untrusted text, always th:text / th:value. */-->
+<div th:fragment="field(fv, shared)" class="mb-3 launch-field"
+     th:with="d=${fv.field().def()}, t=${fv.field().def().type().name()}, bad=${error != null and error.is(fv.field().id())},
+              m=${marks == null ? null : marks.get(fv.field().id())}"
+     th:classappend="${m != null} ? 'drift-field'">
+    <label class="form-label mb-0" th:for="${fv.id()}">
+        <span class="mono fw-semibold text-break-all" th:text="${d.name()}">NAME</span>
+        <span th:if="${fv.field().differs()}" class="badge text-bg-warning ms-1">differs from other jobs</span>
+    </label>
+    <ul th:if="${m != null}" class="list-unstyled small mb-1 drift-marks">
+        <li th:each="mk : ${m}" th:classappend="${mk.css()}"><span class="text-break-all" th:text="${mk.caption()}">New parameter</span>
+            <button th:if="${mk.newDefault() != null}" type="button" hidden class="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                    th:attr="data-set-value=${mk.newDefault()},data-set-target=${fv.id()}">Use new default</button></li>
+    </ul>
+    <div th:if="${shared or fv.field().overridable()}" class="small text-muted text-break-all"
+         th:text="${fv.field().usedBy()}">used by team/app ×2</div>
+
+    <input th:if="${t == 'STRING'}" type="text" class="form-control form-control-sm" th:id="${fv.id()}"
+           th:name="${fv.name()}" th:value="${fv.value()}" maxlength="4096" autocomplete="off"
+           th:classappend="${bad} ? 'is-invalid'">
+    <textarea th:if="${t == 'TEXT'}" class="form-control form-control-sm" rows="3" th:id="${fv.id()}"
+              th:name="${fv.name()}" th:text="${fv.value()}" maxlength="4096"
+              th:classappend="${bad} ? 'is-invalid'">value</textarea>
+    <th:block th:if="${t == 'BOOLEAN'}">
+        <input type="hidden" th:name="${fv.name()}" value="false">
+        <div class="form-check">
+            <input type="checkbox" class="form-check-input" th:id="${fv.id()}" th:name="${fv.name()}" value="true"
+                   th:checked="${fv.value() == 'true'}">
+            <label class="form-check-label small" th:for="${fv.id()}">true</label>
+        </div>
+    </th:block>
+    <select th:if="${t == 'CHOICE'}" class="form-select form-select-sm" th:id="${fv.id()}" th:name="${fv.name()}"
+            th:classappend="${bad} ? 'is-invalid'">
+        <option th:unless="${d.choices().contains(fv.value())}" value="" selected>— pick a value —</option>
+        <option th:each="c : ${d.choices()}" th:value="${c}" th:text="${c}" th:selected="${c == fv.value()}">choice</option>
+    </select>
+    <div th:if="${bad}" class="invalid-feedback d-block" th:text="${error.message()}">Error.</div>
+    <div th:if="${d.description() != null and !d.description().isBlank()}" class="form-text text-break-all"
+         th:text="${d.description()}">Description.</div>
+
+    <details th:unless="${fv.overrides().isEmpty()}" class="mt-1 launch-overrides" th:open="${fv.custom() > 0}">
+        <summary class="small">Per-run values <span class="badge text-bg-secondary" th:if="${fv.custom() > 0}"
+                                                    th:text="${fv.customText()}">1 custom</span></summary>
+        <div class="row g-1 mt-1" th:each="o : ${fv.overrides()}">
+            <label class="col-sm-4 col-form-label col-form-label-sm text-break-all"
+                   th:for="${fv.id() + '-' + o.position()}" th:text="${'Run ' + o.position() + ' · ' + o.job()}">Run 1</label>
+            <div class="col-sm-8">
+                <input th:if="${t == 'STRING'}" type="text" class="form-control form-control-sm"
+                       th:id="${fv.id() + '-' + o.position()}" th:name="${o.name()}" th:value="${o.value()}"
+                       placeholder="— shared —" maxlength="4096" autocomplete="off">
+                <textarea th:if="${t == 'TEXT'}" class="form-control form-control-sm" rows="2"
+                          th:id="${fv.id() + '-' + o.position()}" th:name="${o.name()}" th:text="${o.value()}"
+                          placeholder="— shared —" maxlength="4096">value</textarea>
+                <select th:if="${t == 'BOOLEAN'}" class="form-select form-select-sm" th:id="${fv.id() + '-' + o.position()}"
+                        th:name="${o.name()}">
+                    <option value="">— shared —</option>
+                    <option value="true" th:selected="${o.value() == 'true'}">true</option>
+                    <option value="false" th:selected="${o.value() == 'false'}">false</option>
+                </select>
+                <select th:if="${t == 'CHOICE'}" class="form-select form-select-sm" th:id="${fv.id() + '-' + o.position()}"
+                        th:name="${o.name()}">
+                    <option value="">— shared —</option>
+                    <option th:each="c : ${d.choices()}" th:value="${c}" th:text="${c}"
+                            th:selected="${c == o.value()}">choice</option>
+                </select>
+            </div>
+        </div>
+    </details>
+</div>
+</body>
+</html>

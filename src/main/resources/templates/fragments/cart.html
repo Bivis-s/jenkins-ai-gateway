@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* The cart: jobs collected for one batch launch. "dock" is the badge at the bottom right of every signed-in page
+     (an empty hidden placeholder when the cart is empty, so that htmx can fill it); "panel" is its content (also
+     served alone by GET /cart/panel). Every form works without JavaScript: it carries the current page as "back"
+     (currentPage, rendered by the server from its own request) and the answer redirects there with the dock open.
+     With htmx the answer is this dock, open, swapped in place (CartController). Job names are untrusted text
+     (th:text). */-->
+<div th:fragment="dock" th:if="${adminSignedIn != null and adminSignedIn}" id="cart-dock" class="cart-dock"
+     th:with="shown=${(cart != null and cart.count() > 0) or cartWarning != null}" th:hidden="${!shown}"
+     hx-target="#cart-dock" hx-swap="outerHTML">
+    <details th:if="${shown}" th:open="${cartOpen != null and cartOpen}">
+        <summary class="btn btn-primary btn-sm shadow" th:text="${'Batch (' + (cart == null ? 0 : cart.count()) + ')'}">Batch (3)</summary>
+        <div th:replace="~{fragments/cart :: panel}"></div>
+    </details>
+</div>
+
+<div th:fragment="panel" id="cart-panel" class="card shadow-sm cart-panel">
+    <div class="card-body p-2">
+        <p th:if="${cartNotice != null}" class="small text-success mb-2" role="status" id="cart-notice"
+           th:text="${cartNotice}">Added.</p>
+        <p th:if="${cartWarning != null}" class="small text-warning-emphasis mb-2" role="status" id="cart-warning"><th:block th:replace="~{fragments/layout :: message(${cartWarning})}">Not added.</th:block></p>
+        <p th:if="${cart == null}" class="small text-muted mb-0">The batch cannot be read right now.</p>
+        <th:block th:if="${cart != null}">
+            <p th:if="${cart.count() == 0}" class="small text-muted mb-0">The batch is empty.</p>
+            <ol th:unless="${cart.count() == 0}" class="list-unstyled small mb-2">
+                <li th:each="j, it : ${cart.jobs()}" class="d-flex align-items-center gap-1 mb-1">
+                    <span class="text-muted" th:text="${it.count} + '.'">1.</span>
+                    <span class="mono text-break-all me-auto" th:text="${j.fullName()}">team/app</span>
+                    <form method="post" th:action="@{/cart/duplicate}" hx-post="/cart/duplicate" class="d-inline">
+                        <input type="hidden" name="position" th:value="${it.count}">
+                        <input type="hidden" name="back" th:value="${currentPage}">
+                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0" th:disabled="${cart.full()}"
+                                title="Add this job once more">+1</button>
+                    </form>
+                    <form method="post" th:action="@{/cart/remove}" hx-post="/cart/remove" class="d-inline">
+                        <input type="hidden" name="position" th:value="${it.count}">
+                        <input type="hidden" name="back" th:value="${currentPage}">
+                        <button type="submit" class="btn btn-outline-danger btn-sm py-0" title="Remove from the batch">×</button>
+                    </form>
+                </li>
+            </ol>
+            <p th:if="${cart.full()}" class="small text-muted mb-2" id="cart-full">A batch can have at most
+                <span th:text="${cart.max()}">15</span> runs (<a th:href="@{/settings} + '#limit-maxBatchRuns'">Settings</a>).</p>
+            <div class="d-flex gap-2" th:unless="${cart.count() == 0}">
+                <a class="btn btn-primary btn-sm" th:href="@{/launch(cart=true)}" id="cart-launch"
+                   th:text="${cart.launchLabel()}">Launch batch (3)</a>
+                <a class="btn btn-outline-secondary btn-sm" th:href="@{/templates/new(from='cart')}" id="cart-save-template">Save as template</a>
+                <form method="post" th:action="@{/cart/clear}" hx-post="/cart/clear" data-confirm="Remove every job from the batch?">
+                    <input type="hidden" name="back" th:value="${currentPage}">
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">Clear</button>
+                </form>
+            </div>
+        </th:block>
+    </div>
+</div>
+</body>
+</html>

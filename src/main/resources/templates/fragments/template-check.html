@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* The jobs of one template checked against Jenkins (served alone for htmx by GET /templates/{id}/check, and inline
+     on the Templates screen without JavaScript). Job names and texts are untrusted: th:text only. */-->
+<div th:fragment="check" th:id="${'check-' + tid}" class="small template-check">
+    <span th:if="${check.error() != null}" class="text-danger"><th:block th:replace="~{fragments/layout :: message(${check.error()})}">Could not check.</th:block></span>
+    <span th:if="${check.error() == null and check.warnings().isEmpty()}" class="text-muted">Every job can be launched.</span>
+    <ul th:if="${!check.warnings().isEmpty()}" class="list-unstyled mb-0">
+        <li th:each="w : ${check.warnings()}" class="text-warning-emphasis text-break-all"
+            th:text="${'Job ' + w.position() + ' · ' + w.job().fullName() + ': ' + w.text()}">Job 2 · team/app: Not found</li>
+    </ul>
+</div>
+</body>
+</html>

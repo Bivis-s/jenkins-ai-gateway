@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Edit rule')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Edit rule <span class="mono" th:text="${existingPattern}">a/b</span></h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+    <p id="access-intro">The agent sees no job until a rule allows it. A rule says <strong>which jobs</strong> and
+        <strong>what the agent may do with them</strong>.</p>
+
+    <form method="post" th:action="@{/agent/access/update}" class="card mb-4" autocomplete="off">
+        <div class="card-header fw-semibold">Access rule</div>
+        <div class="card-body">
+            <input type="hidden" name="existingPattern" th:value="${existingPattern}">
+            <div th:replace="~{fragments/rule-form :: fields}"></div>
+            <div th:replace="~{fragments/layout :: confirm(${revision}, 'update')}"></div>
+            <button type="submit" class="btn btn-primary mt-3">Save rule</button>
+            <a class="btn btn-link mt-3" th:href="@{/agent/access}">Cancel</a>
+        </div>
+    </form>
+
+    <form method="post" th:action="@{/agent/access/delete}" class="card border-danger mb-4" autocomplete="off"
+          data-confirm="Delete this rule?">
+        <div class="card-header fw-semibold">Delete rule</div>
+        <div class="card-body">
+            <input type="hidden" name="pattern" th:value="${existingPattern}">
+            <p class="small mb-1">Jobs matched only by this rule become invisible to the agent on its next request.</p>
+            <div th:replace="~{fragments/layout :: confirm(${revision}, 'delete')}"></div>
+            <button type="submit" class="btn btn-outline-danger mt-3">Delete rule</button>
+        </div>
+    </form>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

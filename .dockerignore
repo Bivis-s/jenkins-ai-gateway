@@ -1,0 +1,32 @@
+# Only sources and the wrapper go into the build context.
+.git
+.gitignore
+.gradle
+build
+out
+bin
+.idea
+*.iml
+.vscode
+data
+integration
+docs
+*.md
+compose*.yaml
+config
+*.env
+.claude
+# Data directories, vault/journal files and backups must never enter the build context (no secrets in the image).
+jenkins-gateway-dev-data
+jenkins-gateway-data
+backup
+backups
+*.tgz
+**/vault.bin
+**/vault.initialized
+**/setup-code
+**/journal.db*
+**/*.db
+**/*.sqlite
+**/*.vault
+**/.gradle

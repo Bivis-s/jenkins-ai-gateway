@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* The stage grid of a batch (the batch page is described in docs/user-guide.md). Read from the batch store only;
+     while the batch is not finished, htmx replaces it every poll interval, so polling stops by itself; the poll URL
+     carries the header state, and a changed state answers with one full page reload (BatchesController.grid). Each run
+     row is followed by its detail row (parameter values, tests, reason, queue item, Rerun), so one swap updates both.
+     The detail rows are rendered open; with JavaScript (app.js, "Batch page") they are collapsed, the toggle in the
+     Run cell opens them, and the open ones stay open across the polls. All text from Jenkins (job, stage names, queue
+     reasons) is escaped by th:text. Job names are plain text; only the build and console links lead to Jenkins. */-->
+<div th:fragment="grid" id="batch-grid" aria-live="polite"
+     th:hx-get="${polling} ? @{/batches/{n}/grid(n=${batch.number()},state=${headerState})} : null"
+     th:hx-trigger="${polling} ? ${'every ' + pollSeconds + 's'} : null"
+     th:hx-swap="${polling} ? 'outerHTML' : null"
+     th:with="width=${3 + (grid.columns().isEmpty() ? 1 : grid.columns().size())}">
+    <p class="small mb-2" id="batch-status">
+        <span class="badge" th:classappend="${badges.batch(batch.status())}" th:text="${batch.status()}">RUNNING</span>
+        <th:block th:if="${batchDurationMs != null}">
+            · <span th:text="${batch.finished() != null ? 'took ' : 'running for '}">running for</span>
+            <span th:text="${fmt.duration(batchDurationMs)}">4m 10s</span></th:block>
+        <th:block th:if="${batch.finished() != null}">· finished <span th:text="${fmt.time(batch.finished())}">time</span></th:block>
+        <th:block th:if="${batch.stopRequested() != null}">· stop requested
+            <span th:text="${fmt.time(batch.stopRequested())}">time</span></th:block>
+    </p>
+    <p th:if="${delayNote != null}" class="small text-muted mb-2" id="batch-delay-note" th:text="${delayNote}">Runs are
+        sent one by one; next send in ~2 min.</p>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle small batch-grid" id="batch-runs">
+            <thead><tr>
+                <th>Run</th><th>Status</th><th>Duration</th>
+                <th th:each="c : ${grid.columns()}" class="text-break-all" th:text="${c}">Build</th>
+                <th th:if="${grid.columns().isEmpty()}">Progress</th>
+            </tr></thead>
+            <tbody>
+            <tr th:if="${grid.rows().isEmpty()}"><td th:colspan="${width}" class="text-muted">No runs could be read.</td></tr>
+            <th:block th:each="row : ${grid.rows()}"
+                      th:with="r=${row.run()},linked=${links.available() and !damagedRuns.contains(row.run().position())}">
+            <tr th:id="${'run-' + r.position()}">
+                <td class="text-break-all">
+                    <button type="button" class="btn btn-link btn-sm p-0 align-baseline run-toggle"
+                            th:id="${'run-toggle-' + r.position()}" th:aria-controls="${'run-detail-' + r.position()}"
+                            aria-expanded="false" th:aria-label="${'Details of run ' + r.position()}">Details</button>
+                    <span class="text-muted" th:text="${r.position() + '.'}">1.</span>
+                    <span class="mono" th:text="${r.job().fullName()}">team/app</span>
+                    <span th:if="${damagedRuns.contains(r.position())}" class="badge text-bg-danger"
+                          th:id="${'run-damaged-' + r.position()}"
+                          title="The stored data of this run failed the integrity check; the job name may be forged.">damaged</span>
+                    <th:block th:if="${r.build() != null}">
+                        <a th:if="${linked}" th:href="${links.build(r.job(), r.build())}" target="_blank"
+                           rel="noopener noreferrer" class="fw-semibold" th:text="${'#' + r.build() + ' ↗'}">#41 ↗</a>
+                        <span th:unless="${linked}" class="fw-semibold" th:text="${'#' + r.build()}">#41</span>
+                        <a th:if="${linked}" th:href="${links.console(r.job(), r.build())}" target="_blank"
+                           rel="noopener noreferrer" class="text-muted">Console ↗</a>
+                    </th:block>
+                    <div th:if="${row.mergedLabel() != null}" class="text-muted fst-italic" th:text="${row.mergedLabel()}">merged</div>
+                </td>
+                <td>
+                    <span class="badge" th:classappend="${badges.run(r.status())}" th:text="${r.status()}">RUNNING</span>
+                    <div th:if="${r.buildGone()}" class="text-muted">Build no longer in Jenkins</div>
+                    <div th:if="${row.hasStages() and r.reason() != null and !r.buildGone()}" class="fst-italic text-break-all"
+                         th:text="${r.reason()}">reason</div>
+                </td>
+                <td th:text="${fmt.duration(row.durationMs())}">4m 10s</td>
+                <th:block th:if="${row.hasStages()}">
+                    <td th:each="cell : ${row.cells()}" th:class="${cell == null ? 'stage-cell stage-none' : badges.stage(cell.status())}">
+                        <th:block th:if="${cell != null}">
+                            <a th:if="${cell.id() != null and r.build() != null}"
+                               th:href="@{/batches/{n}/runs/{p}/stage-log(n=${r.batch()},p=${r.position()},stage=${cell.id()})}"
+                               th:text="${badges.symbol(cell.status()) + ' ' + fmt.duration(cell.durationMs())}">✓ 40s</a>
+                            <span th:unless="${cell.id() != null and r.build() != null}"
+                                  th:text="${badges.symbol(cell.status()) + ' ' + fmt.duration(cell.durationMs())}">✓ 40s</span>
+                            <div th:if="${cell.slow()}" class="stage-slow">⚠ slower than usual<th:block
+                                    th:if="${cell.medianMs() != null}" th:text="${' (usually ~' + fmt.duration(cell.medianMs()) + ')'}"></th:block></div>
+                        </th:block>
+                    </td>
+                </th:block>
+                <td th:unless="${row.hasStages()}" class="text-break-all"
+                    th:colspan="${grid.columns().isEmpty() ? 1 : grid.columns().size()}">
+                    <th:block th:if="${r.status().name() == 'QUEUED'}">
+                        <span class="fst-italic" th:text="${r.queueWhy() != null ? r.queueWhy() : 'Waiting in the Jenkins queue'}">Waiting</span>
+                        <span th:if="${row.waitingMs() != null}" class="text-muted"
+                              th:text="${'· waiting ' + fmt.duration(row.waitingMs())}">· waiting 40s</span>
+                    </th:block>
+                    <th:block th:if="${row.progressPercent() != null}">
+                        <progress class="run-progress" max="100" th:value="${row.progressPercent()}"
+                                  th:text="${row.progressPercent() + '%'}">50%</progress>
+                        <span class="text-muted" th:text="${row.progressPercent() + '% of the usual ' + fmt.duration(r.estimatedMs())}">50%</span>
+                        <span th:if="${row.slow()}" class="stage-slow">⚠ slower than usual</span>
+                    </th:block>
+                    <span th:if="${waiting.containsKey(r.position())}" class="fst-italic"
+                          th:id="${'run-waiting-' + r.position()}" th:text="${waiting.get(r.position())}">Waiting to be sent, in ~2 min</span>
+                    <span th:if="${r.reason() != null and !r.buildGone()}" class="fst-italic" th:text="${r.reason()}">Disabled in Jenkins</span>
+                    <span th:if="${row.noStagesNote() != null}" class="text-muted fst-italic"
+                          th:id="${'run-no-stages-' + r.position()}" th:text="${row.noStagesNote()}">No stages (freestyle job)</span>
+                </td>
+            </tr>
+            <tr th:id="${'run-detail-' + r.position()}" class="run-detail" th:with="d=${details.get(r.position())}">
+                <td th:colspan="${width}">
+                    <p th:if="${d.problem() != null}" class="text-danger mb-1" th:text="${d.problem()}">Damaged.</p>
+                    <table th:if="${!d.values().isEmpty()}" class="table table-sm w-auto mb-1">
+                        <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+                        <tbody>
+                        <tr th:each="v : ${d.values()}">
+                            <td class="mono text-break-all" th:text="${v.key}">NAME</td>
+                            <td class="mono text-break-all pre-wrap" th:text="${v.value}">value</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                    <p th:if="${d.problem() == null and d.values().isEmpty()}" class="text-muted mb-1">No parameters.</p>
+                    <p th:if="${r.tests() != null}" class="mb-1"
+                       th:text="${'Tests: ' + r.tests().total() + ' total, ' + r.tests().failed() + ' failed, '
+                                 + r.tests().skipped() + ' skipped'}">Tests</p>
+                    <p th:if="${r.reason() != null}" class="mb-1 text-break-all"
+                       th:text="${(r.status().name() == 'SKIPPED' ? 'Skipped: ' : (r.status().name() == 'ERROR' ? 'Error: ' : 'Note: ')) + r.reason()}">Reason</p>
+                    <p th:if="${r.queueId() != null}" class="mb-1 text-muted" th:text="${'Queue item ' + r.queueId()}">Queue item</p>
+                    <a th:if="${rerunnable}" class="btn btn-sm btn-outline-secondary"
+                       th:href="@{/batches/{n}/rerun(n=${batch.number()},scope='run',run=${r.position()})}">Rerun</a>
+                </td>
+            </tr>
+            </th:block>
+            </tbody>
+        </table>
+    </div>
+    <p th:if="${grid.moreColumns()}" class="small text-muted">More stage names than fit were left out of the grid.</p>
+</div>
+
+<p th:fragment="missing" id="batch-grid" class="text-muted">There is no batch with this number.</p>
+</body>
+</html>

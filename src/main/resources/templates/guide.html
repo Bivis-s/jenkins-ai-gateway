@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Agent guide')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Agent guide</h1>
+
+    <section class="mb-4">
+        <h2 class="h5">Snippet for CLAUDE.md</h2>
+        <p class="text-muted">Add this to the agent's <code>CLAUDE.md</code>. The agent reads its token from the
+            environment variable <code th:text="${tokenEnv}">JENKINS_GATEWAY_TOKEN</code> (create one on the Agent →
+            Tokens screen). The agent API base URL is <code th:text="${baseUrl}">http://127.0.0.1:8090/api/v1</code>.</p>
+        <div class="d-flex justify-content-end mb-1">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-copy-target="claude-md">Copy</button>
+        </div>
+        <pre id="claude-md" class="help-text" th:text="${claudeMd}">snippet</pre>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5">What the agent sees at <code>GET /api/v1/help</code></h2>
+        <p class="text-muted">Exactly the help index for the current policy (enabled and disabled operations).</p>
+        <pre id="help-index" class="help-text" th:text="${helpIndex}">index</pre>
+    </section>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

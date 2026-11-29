@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!--/* Shared fragments. No inline scripts, styles or event handlers anywhere (CSP default-src 'self'). */-->
+<head th:fragment="head(title)">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta th:if="${_csrf != null}" name="csrf-token" th:content="${_csrf.token}">
+    <meta th:if="${_csrf != null}" name="csrf-header" th:content="${_csrf.headerName}">
+    <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
+    <title th:text="${title} + ' - Jenkins AI Gateway'">Jenkins AI Gateway</title>
+    <link rel="icon" type="image/svg+xml" th:href="@{/img/favicon.svg}">
+    <link rel="stylesheet" th:href="@{/webjars/bootstrap/dist/css/bootstrap.min.css}">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
+    <script th:src="@{/js/app.js}" defer></script>
+</head>
+<body>
+
+<nav th:fragment="navbar(active)" class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
+    <div class="container" th:classappend="${adminSignedIn and delayedSending != null} ? 'flex-wrap'">
+        <a class="navbar-brand" th:href="@{/}">Jenkins AI Gateway</a>
+        <th:block th:if="${adminSignedIn}">
+            <ul class="navbar-nav me-auto flex-wrap">
+                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'home'} ? 'active'" th:href="@{/}">Jobs</a></li>
+                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'batches'} ? 'active'" th:href="@{/batches}">Batches</a></li>
+                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'templates'} ? 'active'" th:href="@{/templates}">Templates</a></li>
+                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'history'} ? 'active'" th:href="@{/history}">Journal</a></li>
+                <li class="nav-item">
+                    <details class="menu nav-menu" id="nav-agent">
+                        <summary class="nav-link" th:classappend="${active == 'operations' or active == 'access' or active == 'tokens' or active == 'guide'} ? 'active'">Agent ▾</summary>
+                        <div class="menu-items">
+                            <a th:classappend="${active == 'operations'} ? 'active'" th:href="@{/agent/operations}">Operations</a>
+                            <a th:classappend="${active == 'access'} ? 'active'" th:href="@{/agent/access}">Job access</a>
+                            <a th:classappend="${active == 'tokens'} ? 'active'" th:href="@{/agent/tokens}">Tokens</a>
+                            <a th:classappend="${active == 'guide'} ? 'active'" th:href="@{/agent/guide}">Guide</a>
+                        </div>
+                    </details>
+                </li>
+                <li class="nav-item">
+                    <details class="menu nav-menu" id="nav-settings">
+                        <summary class="nav-link" th:classappend="${active == 'settings' or active == 'jenkins'} ? 'active'">Settings ▾</summary>
+                        <div class="menu-items">
+                            <a th:classappend="${active == 'jenkins'} ? 'active'" th:href="@{/settings/jenkins}">Jenkins connection</a>
+                            <a th:href="@{/settings}">Limits and password</a>
+                            <a th:href="@{/settings/batches}">Batches</a>
+                            <a th:href="@{/settings/journal}">Journal</a>
+                            <a th:href="@{/settings/display}">Job display</a>
+                        </div>
+                    </details>
+                </li>
+            </ul>
+            <div class="d-flex gap-2 align-items-center">
+                <form th:if="${launchWindowMinutesLeft != null}" method="post" th:action="@{/launch-window/end}"
+                      class="d-flex align-items-center gap-1 text-light small" id="launch-window">
+                    <span>Launches confirmed · <span th:attr="data-countdown-minutes=${launchWindowMinutesLeft}"
+                          th:text="${launchWindowMinutesLeft} + ' min left'">7 min left</span> · </span>
+                    <button type="submit" class="btn btn-link btn-sm text-light p-0 align-baseline">End now</button>
+                </form>
+                <form method="post" th:action="@{/logout}">
+                    <button type="submit" class="btn btn-outline-light btn-sm" title="End this browser session; the vault stays unlocked and the agent keeps working">Sign out</button>
+                </form>
+                <form method="post" th:action="@{/lock}">
+                    <button type="submit" class="btn btn-warning btn-sm" title="Lock the vault: agent calls are refused and every admin session ends">Lock</button>
+                </form>
+            </div>
+            <!--/* Batches with a delay still being sent (UiModelAdvice): what Lock and Sign out do to them. Lock stays one
+                 immediate click; this is information only. */-->
+            <p th:if="${delayedSending != null}" class="w-100 text-end small text-warning mb-0 mt-1" id="lock-hint"
+               th:text="${delayedSending == 1
+                         ? '1 batch with a delay is still sending. Lock pauses it until the next unlock; runs more than'
+                           + ' 30 minutes late are then not sent. Sign out without locking lets it continue.'
+                         : delayedSending + ' batches with a delay are still sending. Lock pauses them until the next'
+                           + ' unlock; runs more than 30 minutes late are then not sent. Sign out without locking lets'
+                           + ' them continue.'}">2 batches with a delay are
+                still sending.</p>
+        </th:block>
+    </div>
+</nav>
+
+<div th:fragment="alerts">
+    <div th:if="${notice}" class="alert alert-success" role="status" th:text="${notice}">Saved.</div>
+    <div th:if="${warning}" class="alert alert-warning" role="status"><th:block
+         th:replace="~{fragments/layout :: message(${warning})}">Warning.</th:block></div>
+    <div th:if="${error}" class="alert alert-danger" role="alert"><th:block
+         th:replace="~{fragments/layout :: message(${error.text()})}">Error.</th:block></div>
+</div>
+
+<!--/* A message: plain text or a UiMessage, whose one link (the cause) points to the setting that resolves it
+     (AGENTS.md section 8). Text and link text are th:text, the link target a constant of the gateway; never th:utext. */-->
+<th:block th:fragment="message(m)" th:with="lm=${fmt.message(m)}"><th:block th:text="${lm.before()}">Text </th:block><a
+        th:if="${lm.href() != null}" th:href="@{${lm.href()}}" th:text="${lm.link()}">cause</a><th:block
+        th:text="${lm.after()}">.</th:block></th:block>
+
+<!--/* Master password + revision for a policy-changing form. With JavaScript (app.js) the field is hidden and the
+     password is asked for in a dialog when the form is submitted; without JavaScript the field is shown inline. */-->
+<div th:fragment="confirm(revision, form)" class="row g-2 align-items-end mt-1 mp-inline">
+    <input type="hidden" name="revision" th:value="${revision}">
+    <div class="col-sm-6 col-lg-4">
+        <label class="form-label small mb-1" th:for="'mp-' + ${form}">Master password</label>
+        <input type="password" name="masterPassword" class="form-control form-control-sm mp-field" th:id="'mp-' + ${form}"
+               autocomplete="off" required
+               th:attr="data-mp-error=${error != null and errorForm == form and error.is('masterPassword')} ? ${error.message()} : null"
+               th:classappend="${error != null and errorForm == form and error.is('masterPassword')} ? 'is-invalid'">
+    </div>
+</div>
+
+<!--/* Master password for a launch (decision H5): like "confirm" but without a revision; rendered only while no launch
+     confirmation window is active. */-->
+<div th:fragment="launchConfirm(form)" class="row g-2 align-items-end mt-1 mp-inline">
+    <div class="col-sm-6 col-lg-4">
+        <label class="form-label small mb-1" th:for="'mp-' + ${form}">Master password</label>
+        <input type="password" name="masterPassword" class="form-control form-control-sm mp-field" th:id="'mp-' + ${form}"
+               autocomplete="off" required
+               th:attr="data-mp-error=${error != null and errorForm == form and error.is('masterPassword')} ? ${error.message()} : null"
+               th:classappend="${error != null and errorForm == form and error.is('masterPassword')} ? 'is-invalid'">
+    </div>
+</div>
+
+<!--/* Tabs of the Settings screens. */-->
+<ul th:fragment="settingsTabs(tab)" class="nav nav-tabs mb-3">
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'jenkins'} ? 'active'" th:href="@{/settings/jenkins}">Jenkins connection</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'limits'} ? 'active'" th:href="@{/settings}">Limits and password</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'batches'} ? 'active'" th:href="@{/settings/batches}">Batches</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'journal'} ? 'active'" th:href="@{/settings/journal}">Journal</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'display'} ? 'active'" th:href="@{/settings/display}">Job display</a></li>
+</ul>
+
+<!--/* Prompt for the agent's own Docker access check (AGENTS.md section 0). The same text is in
+     docs/agent-isolation.md (checked by DockerCheckPromptTest). An aid only: the verdict is the agent's report. */-->
+<div th:fragment="dockerCheckPrompt">
+    <p class="mb-1">To let the agent check itself, paste this prompt into the agent session you will connect, while
+        Docker is running:</p>
+    <div class="d-flex justify-content-end mb-1">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-copy-target="docker-check-prompt">Copy</button>
+    </div>
+    <pre id="docker-check-prompt" class="help-text prompt-text">Check whether this session can reach Docker. Change no settings. If the sandbox blocks a command, do not retry it outside the sandbox and do not ask me to allow that.
+
+1. Run each command and note the result: docker ps; docker-compose version; podman ps; nerdctl ps; colima status; limactl list.
+2. Report from the settings in effect: whether the sandbox is on; the permission mode; sandbox.excludedCommands; sandbox.allowUnsandboxedCommands; sandbox.network.allowUnixSockets and allowAllUnixSockets; every MCP server, plugin or other tool that can run shell commands or reach Docker outside the sandbox.
+3. Say whether you can run a command outside the sandbox, with or without my approval.
+
+End with one line. Write &quot;VERDICT: NO DOCKER ACCESS&quot; only if all of this is true: the sandbox is on; the mode is not bypassPermissions; every command in step 1 was blocked by the sandbox or is not installed (any other failure, such as a stopped daemon, does not count); excludedCommands has none of these programs; allowUnsandboxedCommands is false; allowUnixSockets has no container runtime socket and allowAllUnixSockets is not true; step 2 found no such tool; the answer to step 3 is no. Otherwise, or if you could not determine an item, write &quot;VERDICT: DOCKER ACCESS&quot; and name every item that failed.</pre>
+    <p class="mb-0"><strong>The verdict is the agent's own report, not proof.</strong> <code>DOCKER ACCESS</code>, no
+        verdict, or any request to run a command outside the sandbox during the check means that the condition is not
+        met. <code>NO DOCKER ACCESS</code> does not replace checking the settings against the list yourself.</p>
+</div>
+
+<footer th:fragment="footer" class="container text-muted small my-4">
+    Jenkins AI Gateway. Applies only if the agent has no access to Docker.
+    <div th:replace="~{fragments/cart :: dock}"></div>
+</footer>
+</body>
+</html>

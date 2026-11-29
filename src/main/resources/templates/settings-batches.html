@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Batch settings')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Settings</h1>
+    <ul th:replace="~{fragments/layout :: settingsTabs('batches')}"></ul>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+    <div th:if="${storeNotice != null}" class="alert alert-warning" role="status" th:text="${storeNotice}">Store.</div>
+
+    <form method="post" th:action="@{/settings/batches}" id="batch-settings" class="mb-3">
+        <label for="poll-interval" class="form-label">Poll interval, seconds</label>
+        <input type="number" id="poll-interval" name="pollIntervalSeconds" class="form-control form-control-sm w-auto"
+               th:min="${min}" th:max="${max}" step="1" required th:value="${pollIntervalSeconds}">
+        <p class="form-text" th:text="${'From ' + min + ' to ' + max + ' seconds. While a batch is not finished, the '
+                + 'gateway asks Jenkins about its runs this often (one Jenkins connection per check, within the '
+                + 'concurrency limit), and an open batch page refreshes its grid at the same interval. Tracking pauses '
+                + 'while the vault is locked.'}">Help.</p>
+
+        <h2 class="h5 mt-4">Delay between runs</h2>
+        <label for="delay-threshold" class="form-label">Propose a delay from this many runs</label>
+        <input type="number" id="delay-threshold" name="delayThresholdRuns" class="form-control form-control-sm w-auto"
+               th:min="${minThreshold}" th:max="${maxThreshold}" step="1" required th:value="${delayThresholdRuns}">
+        <p class="form-text" th:text="${'From ' + minThreshold + ' to ' + maxThreshold + ' runs. A launch form with at '
+                + 'least this many runs has &quot;Delay between runs&quot; ticked by default.'}">Help.</p>
+        <label for="default-delay" class="form-label">Default delay, seconds</label>
+        <input type="number" id="default-delay" name="defaultDelaySeconds" class="form-control form-control-sm w-auto"
+               th:min="${minDelay}" th:max="${maxDelay}" step="1" required th:value="${defaultDelaySeconds}">
+        <p class="form-text" th:text="${'From ' + minDelay + ' to ' + maxDelay + ' seconds, prefilled when the delay is '
+                + 'ticked by default. Both values are only defaults of the launch form and a recommendation shown to '
+                + 'the agent; they are not enforced.'}">Help.</p>
+
+        <button type="submit" class="btn btn-sm btn-primary">Save</button>
+    </form>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

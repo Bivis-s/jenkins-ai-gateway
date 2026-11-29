@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Journal')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container-fluid px-4">
+    <h1 class="h3 mb-3">Journal</h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <form method="get" th:action="@{/history}" class="row g-2 align-items-end mb-3"
+          hx-get="/history" hx-target="#history-results" hx-select="#history-results" hx-swap="outerHTML"
+          hx-push-url="true" hx-trigger="submit, change from:select">
+        <div class="col-sm-6 col-lg-2">
+            <label for="f-operation" class="form-label small mb-1">Operation</label>
+            <select id="f-operation" name="operation" class="form-select form-select-sm">
+                <option value="">any</option>
+                <option th:if="${facets != null}" th:each="o : ${facets?.operations()}" th:value="${o}"
+                        th:text="${labels[o] != null} ? ${o + ' (' + labels[o] + ')'} : ${o}"
+                        th:selected="${o == operation}">op</option>
+            </select>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <label for="f-job" class="form-label small mb-1">Job / subject contains</label>
+            <input type="text" id="f-job" name="job" class="form-control form-control-sm" th:value="${job}" autocomplete="off">
+        </div>
+        <div class="col-sm-6 col-lg-2">
+            <label for="f-status" class="form-label small mb-1">Status</label>
+            <select id="f-status" name="status" class="form-select form-select-sm">
+                <option value="">any</option>
+                <option th:if="${facets != null}" th:each="s : ${facets?.statuses()}" th:value="${s}" th:text="${s}"
+                        th:selected="${s == status}">OK</option>
+            </select>
+        </div>
+        <div class="col-sm-6 col-lg-2">
+            <label for="f-source" class="form-label small mb-1">Source</label>
+            <select id="f-source" name="source" class="form-select form-select-sm">
+                <option value="">any</option>
+                <option th:if="${facets != null}" th:each="s : ${facets?.sources()}" th:value="${s}" th:text="${s}"
+                        th:selected="${s == source}">ui</option>
+            </select>
+        </div>
+        <div class="col-sm-3 col-lg-1">
+            <label for="f-batch" class="form-label small mb-1">Batch</label>
+            <input type="text" id="f-batch" name="batch" class="form-control form-control-sm" th:value="${batch}"
+                   inputmode="numeric" pattern="[0-9]*" maxlength="18" autocomplete="off">
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+            <a class="btn btn-link btn-sm" th:href="@{/history}">Reset</a>
+        </div>
+    </form>
+
+    <div id="history-results">
+        <div th:if="${loss != null}" class="alert alert-warning" role="alert" id="journal-loss">
+            <span class="fw-semibold">The journal is incomplete:</span>
+            <span th:text="${loss.dropped()} + ' records were dropped'">0 records were dropped</span>
+            (<span th:text="${loss.droppedImportant()}">0</span> of them trigger/stop/admin records) /
+            <span th:text="${loss.evicted()} + ' evicted early by the size limit'">0 evicted early by the size limit</span>
+            (<span th:text="${loss.evictedImportant()}">0</span> of them trigger/stop/admin records).
+            <span class="small">Records are dropped when they arrive faster than they can be written or while the
+                journal is unavailable; the size limit<th:block th:if="${usage != null}"
+                th:text="' (' + ${fmt.bytes(usage.maxBytes())} + ')'"> (1 GiB)</th:block> removes the oldest reads and
+                refusals first.</span>
+            <span th:unless="${loss.available()}" class="small">(Only counts of this run; the stored counts could not
+                be read.)</span>
+        </div>
+        <div th:if="${usage != null and usage.nearCap()}" class="alert alert-warning" role="alert" id="journal-size">
+            <span class="fw-semibold" th:text="'The journal uses ' + ${usage.percent()} + ' % of its size limit'">The
+                journal uses 85 % of its size limit</span>
+            (<span th:text="${fmt.bytes(usage.bytes())} + ' of ' + ${fmt.bytes(usage.maxBytes())}">870 MiB of 1 GiB</span>).
+            <span class="small">At the limit the oldest ordinary records (reads, refusals) are removed early and counted
+                as lost. Export the journal or raise <a th:href="@{/settings/journal} + '#journal-max'">the journal size limit</a>.</span>
+        </div>
+        <div th:if="${availability != 'AVAILABLE'}" class="alert alert-danger" role="alert">
+            The journal is unavailable (<span th:text="${availability}">UNAVAILABLE</span>). Agent calls and the admin UI
+            keep working; events are not recorded while it is unavailable.
+            <span th:if="${availability == 'OLDER_SCHEMA'}">The file <code>journal.db</code> was written by a pre-release
+                build and is left as it is; move it out of the data directory to start a new journal.</span>
+        </div>
+        <th:block th:if="${availability == 'AVAILABLE'}">
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-2" id="journal-export">
+                <span class="small fw-semibold">Export the entries matching these filters:</span>
+                <a class="btn btn-outline-secondary btn-sm" th:href="${csvUrl}" href="#" download>CSV</a>
+                <a class="btn btn-outline-secondary btn-sm" th:href="${jsonlUrl}" href="#" download>JSON Lines</a>
+                <span class="small text-muted">Oldest first, with decrypted details. The file holds trigger parameter
+                    values: store it like the journal itself.</span>
+            </div>
+            <p class="small text-muted">Newest first. Job names, error texts and sources come from requests and Jenkins:
+                untrusted data, shown as text. For admin UI events the subject (operation id, rule pattern, token name)
+                is shown in the job column.</p>
+            <div class="table-responsive">
+                <table class="table table-sm table-striped align-middle small">
+                    <thead><tr><th>Time</th><th>Source</th><th>Operation</th><th>Job / subject</th><th>Build</th>
+                        <th>Batch</th><th>Status</th><th>ms</th><th>Error</th><th>Details</th></tr></thead>
+                    <tbody>
+                    <tr th:if="${rows.isEmpty()}"><td colspan="10" class="text-muted">No entries.</td></tr>
+                    <tr th:each="r : ${rows}">
+                        <td class="text-nowrap" th:text="${fmt.time(r.time())}">time</td>
+                        <td class="text-break-all" th:text="${r.source()}">ui</td>
+                        <td><span class="mono" th:text="${r.operation()}">op</span>
+                            <span th:if="${labels[r.operation()] != null}" class="d-block small text-muted"
+                                  th:text="${labels[r.operation()]}">label</span></td>
+                        <td class="mono text-break-all" th:text="${r.job()}">job</td>
+                        <td th:text="${r.build()}">1</td>
+                        <td><a th:if="${r.batch() != null}" th:href="@{/batches/{n}(n=${r.batch()})}"
+                               th:text="'#' + ${r.batch()}">#1</a></td>
+                        <td><span class="badge" th:classappend="${r.status() == 'OK'} ? 'text-bg-success' : 'text-bg-danger'"
+                                  th:text="${r.status()}">OK</span></td>
+                        <td th:text="${r.durationMs()}">0</td>
+                        <td class="text-break-all" th:text="${r.error()}">error</td>
+                        <td>
+                            <a th:if="${r.details().name() == 'ENCRYPTED'}" th:href="@{/history/details(id=${r.id()})}"
+                               th:text="${r.batch() != null} ? 'Details' : 'Parameters'">Parameters</a>
+                            <span th:if="${r.details().name() == 'NOT_STORED_VAULT_LOCKED'}" class="text-muted">not stored</span>
+                            <span th:if="${r.details().name() == 'UNKNOWN'}" class="text-muted">unreadable</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <nav class="d-flex gap-2" aria-label="Pages">
+                <a th:if="${prevUrl != null}" class="btn btn-outline-secondary btn-sm" th:href="${prevUrl}">Newer</a>
+                <span class="small text-muted align-self-center" th:text="'Page ' + ${page + 1}">Page 1</span>
+                <a th:if="${nextUrl != null}" class="btn btn-outline-secondary btn-sm" th:href="${nextUrl}">Older</a>
+            </nav>
+        </th:block>
+    </div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

@@ -1,0 +1,46 @@
+# Disposable test Jenkins for the gateway's integration tests (tag "integration").
+#
+# Prerequisite (once, ~3-5 min): build the ready-to-run snapshot image locally:
+#   bash integration/jenkins/build-snapshot.sh
+# Then:
+#   docker compose -f compose.test.yaml up -d --wait
+#   docker compose -f compose.test.yaml down -v
+#
+# Jenkins:  http://127.0.0.1:18090/
+# Users:    gateway-test / API token 11aabbccddeeff00112233445566778899 (admin rights)
+#           admin / admin-test-password, readonly / readonly-test-password
+# Details:  integration/jenkins/README.md and integration/jenkins/API-NOTES.md
+#
+# Fallback without the snapshot (slow: provisions on first start and runs the seed builds in
+# the background for a few minutes):
+#   docker compose -f compose.test.yaml --profile fresh up -d --build jenkins-fresh
+# (do not run both services at once: they share the host port)
+name: jgw-test
+
+services:
+  jenkins:
+    image: jgw-test-jenkins:snapshot
+    pull_policy: never
+    ports:
+      - "127.0.0.1:18090:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/login || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+      start_period: 5s
+
+  jenkins-fresh:
+    profiles: ["fresh"]
+    build:
+      context: integration/jenkins
+      dockerfile: Dockerfile
+    image: jgw-test-jenkins:base
+    ports:
+      - "127.0.0.1:18090:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/login || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 20s

@@ -1,0 +1,65 @@
+# Jenkins AI Gateway - process configuration.
+# Access policy (Jenkins connection, operations, allowlist, limits, agent tokens) is NOT configured here:
+# it lives only in the encrypted vault and is managed in the admin UI.
+#
+# Environment variables (see config/gateway.example.env):
+#   GATEWAY_BIND_ADDRESS     listen address; default 127.0.0.1 (./gradlew bootRun). The image sets 0.0.0.0.
+#   GATEWAY_PORT             listen port; default 8090 (./gradlew bootRun, matches the default allowed hosts).
+#                            The image sets 8080 and compose publishes it as 127.0.0.1:8090.
+#   GATEWAY_ALLOWED_HOSTS    comma-separated exact Host header values; default 127.0.0.1:8090
+#   GATEWAY_PUBLIC_BASE_URL  origin the agent uses, shown in the help texts; default http://127.0.0.1:8090.
+#                            Must be http:// with host 127.0.0.1, localhost or [::1] and no path (checked at startup).
+#   GATEWAY_DATA_DIR         data directory (vault + journal); keep it outside the agent's workspace
+
+spring:
+  application:
+    name: jenkins-ai-gateway
+  main:
+    banner-mode: off
+  thymeleaf:
+    check-template-location: false
+  web:
+    resources:
+      add-mappings: true
+  mvc:
+    problemdetails:
+      enabled: false
+
+server:
+  port: ${GATEWAY_PORT:8090}
+  address: ${GATEWAY_BIND_ADDRESS:127.0.0.1}
+  server-header: ""
+  shutdown: graceful
+  # Never trust X-Forwarded-* / Forwarded headers: the gateway is reached directly on loopback, no proxy.
+  forward-headers-strategy: none
+  max-http-request-header-size: 16KB
+  error:
+    whitelabel:
+      enabled: false
+    include-stacktrace: never
+    include-message: never
+    include-exception: false
+    include-binding-errors: never
+    include-path: never
+  servlet:
+    session:
+      timeout: 15m
+      tracking-modes: cookie
+      cookie:
+        name: JGW_SESSION
+        http-only: true
+        same-site: strict
+  tomcat:
+    max-http-form-post-size: 64KB
+    max-swallow-size: 2MB
+
+gateway:
+  allowed-hosts: ${GATEWAY_ALLOWED_HOSTS:127.0.0.1:8090}
+  public-base-url: ${GATEWAY_PUBLIC_BASE_URL:http://127.0.0.1:8090}
+  data-dir: ${GATEWAY_DATA_DIR:./data}
+
+logging:
+  level:
+    root: INFO
+    org.apache.catalina: WARN
+    org.apache.coyote: WARN

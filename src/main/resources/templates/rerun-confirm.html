@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Rerun')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Rerun of <a th:href="@{/batches/{n}(n=${number})}" th:text="${'#' + number}">#41</a></h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <p th:if="${selection == null}">This batch cannot be rerun. <a th:href="@{/batches/{n}(n=${number})}">Back to the
+        batch</a></p>
+
+    <th:block th:if="${selection != null}">
+        <p class="mb-1" id="rerun-summary"
+           th:text="${selection.runs().size() + (selection.runs().size() == 1 ? ' run' : ' runs')
+                     + ' with the values of batch #' + number + '. Nothing changed in Jenkins since it ran.'}">2 runs.</p>
+        <p class="small text-muted">A rerun is a new batch; batch #<span th:text="${number}">41</span> is not changed.</p>
+        <p th:if="${selection.source().finished() == null}" class="small text-warning-emphasis" id="rerun-running">
+            Batch #<span th:text="${number}">41</span> is still running and goes on; the rerun starts additional builds.
+            Jenkins may merge a run with an identical one that still waits in its queue; stopping either batch then
+            cancels it for both.</p>
+        <ul class="small mb-3" id="rerun-runs">
+            <li th:each="r : ${selection.runs()}"><span th:text="${'Run ' + r.sourcePosition() + ' · '}">Run 1 · </span><span
+                    class="mono text-break-all" th:text="${r.job().fullName()}">team/app</span>
+                <span class="text-muted" th:text="${'(' + r.status() + ')'}">(FAILURE)</span></li>
+        </ul>
+
+        <form method="post" th:action="@{/batches/{n}/rerun(n=${number})}" id="rerun-form">
+            <input type="hidden" name="scope" th:value="${kindLabel}">
+            <th:block th:if="${kindLabel == 'failed'}">
+                <input th:each="p : ${selection.positions()}" type="hidden" name="rerunRun" th:value="${p}">
+            </th:block>
+            <input th:if="${runParam != null}" type="hidden" name="run" th:value="${runParam}">
+            <div th:replace="~{fragments/launch-delay :: delayControl}"></div>
+            <th:block th:if="${windowMinutes == null}">
+                <div th:replace="~{fragments/layout :: launchConfirm('rerun')}"></div>
+            </th:block>
+            <p th:if="${windowMinutes != null}" class="small text-muted mb-1"
+               th:text="${'Launches confirmed · ' + windowMinutes + ' min left: no password needed.'}">Launches confirmed.</p>
+            <div class="mt-3">
+                <button type="submit" class="btn btn-primary">Launch</button>
+                <a class="btn btn-link"
+                   th:href="@{/launch(rerun=${number},scope=${kindLabel},run=${runParam})}">Change values…</a>
+                <a class="btn btn-link" th:href="@{/batches/{n}(n=${number})}">Cancel</a>
+            </div>
+        </form>
+    </th:block>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

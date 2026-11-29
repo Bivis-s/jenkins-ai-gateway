@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Batch')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <th:block th:if="${batch == null}">
+        <h1 class="h3 mb-3" th:text="${'Batch #' + number}">Batch #1</h1>
+        <p>There is no batch with this number.</p>
+        <a class="btn btn-outline-secondary" th:href="@{/batches}">Back to the batches</a>
+    </th:block>
+
+    <th:block th:if="${batch != null}">
+        <h1 class="h3 mb-1"><span th:text="${'#' + batch.number()}">#1</span>
+            <span class="text-break-all" th:text="${batch.name()}">name</span></h1>
+        <p class="small text-muted mb-2" id="batch-header">
+            Created by <span class="text-break-all" th:text="${batch.fromAgent() ? 'Agent: ' + batch.source().substring(6) : 'UI'}">UI</span>
+            · created <span th:text="${fmt.time(batch.created())}">time</span>
+            <th:block th:if="${batch.started() != null}">· launched <span th:text="${fmt.time(batch.started())}">time</span></th:block>
+            <th:block th:if="${batch.confirmedBy() != null}">· confirmed by <span th:text="${batch.confirmedBy()}">password</span></th:block>
+            <th:block th:if="${batch.delaySeconds() != null and !batch.isDraft()}">· <span id="batch-delay"
+                    th:text="${'delay between runs ' + batch.delaySeconds() + 's'}">delay between runs 60s</span></th:block>
+            <th:block th:if="${batch.rerunOf() != null}">· rerun of
+                <a th:href="@{/batches/{n}(n=${batch.rerunOf()})}" th:text="${'#' + batch.rerunOf()}">#1</a></th:block>
+            <th:block th:if="${batch.templateName() != null}">· template
+                <a th:if="${templateExists}" id="batch-template" class="text-break-all"
+                   th:href="@{/templates(q=${batch.templateName()})}"
+                   th:text="${batch.templateName()}">t</a>
+                <span th:unless="${templateExists}" class="text-break-all" id="batch-template"
+                      th:text="${batch.templateName() + (templateDamaged ? ' (cannot be verified)' : ' (deleted)')}">t</span></th:block>
+            · <a th:href="@{/history(batch=${batch.number()})}">Journal for this batch</a>
+        </p>
+        <div th:if="${damagedBatch}" class="alert alert-danger" role="alert" id="batch-damaged">The stored data of this
+            batch failed the integrity check: <span class="mono">batches.db</span> was changed outside the gateway or is
+            damaged. Job names and values shown here may not be the ones that were launched. The agent cannot see this
+            batch, and it cannot be rerun, downloaded, saved as a template or used to grant access. The gateway sends no
+            request for a damaged run: it is not followed, cancelled or stopped, and becomes UNKNOWN. Restore
+            <span class="mono">batches.db</span> from a backup.</div>
+        <p class="small mb-2" id="agent-visibility">
+            <span th:if="${damagedBatch}" class="badge text-bg-danger">Stored data damaged: hidden from agent</span>
+            <th:block th:unless="${damagedBatch}">
+            <span th:if="${hiddenFromAgent.isEmpty()}" class="badge text-bg-light border">Visible to agent</span>
+            <span th:unless="${hiddenFromAgent.isEmpty()}" class="badge text-bg-light border text-wrap text-start">Hidden from agent:
+                <th:block th:each="h, it : ${hiddenFromAgent}"><span class="mono text-break-all" th:text="${h.job().fullName()}">billing/legacy</span>
+                    <span th:text="${'(' + h.reason() + ')'}">(no read)</span><th:block th:unless="${it.last}">, </th:block></th:block></span>
+            <a th:unless="${hiddenFromAgent.isEmpty() or batch.isDraft()}" class="ms-1" id="grant-hidden"
+               th:href="@{/agent/access/grant(batch=${batch.number()})}">Grant access…</a>
+            </th:block>
+        </p>
+
+        <div th:if="${batch.isDraft()}" class="card border-warning mb-3" id="draft-panel">
+            <div class="card-body">
+                <h2 class="h6">Draft — not launched</h2>
+                <p class="small mb-2">The agent saved this batch without launching it.
+                    <th:block th:unless="${draftNoTrigger.isEmpty()}">Agent has no trigger right on:
+                        <th:block th:each="j, it : ${draftNoTrigger}"><span class="mono text-break-all" th:text="${j}">team/app</span><th:block
+                                th:unless="${it.last}">, </th:block></th:block></th:block></p>
+                <div id="draft-values" class="mb-2">
+                    <p class="small fw-semibold mb-1">The agent chose these parameter values.<th:block
+                            th:unless="${damagedBatch}"> Check them before you launch: Launch once sends exactly these
+                        values.</th:block></p>
+                    <div th:each="row : ${grid.rows()}" th:with="r=${row.run()},d=${details.get(row.run().position())}"
+                         class="small mb-2" th:id="${'draft-run-' + r.position()}">
+                        <div><span th:text="${r.position() + '. '}">1.</span><span class="mono text-break-all"
+                                th:text="${r.job().fullName()}">team/app</span><span th:if="${damagedRuns.contains(r.position())}"
+                                class="badge text-bg-danger ms-1">damaged</span></div>
+                        <p th:if="${d.problem() != null}" class="text-danger mb-1 ps-3" th:text="${d.problem()}">Damaged.</p>
+                        <table th:if="${!d.values().isEmpty()}" class="table table-sm w-auto mb-1 ms-3">
+                            <thead><tr><th>Parameter</th><th>Value chosen by the agent</th></tr></thead>
+                            <tbody>
+                            <tr th:each="v : ${d.values()}">
+                                <td class="mono text-break-all" th:text="${v.key}">NAME</td>
+                                <td class="mono text-break-all pre-wrap" th:text="${v.value}">value</td>
+                            </tr>
+                            </tbody>
+                        </table>
+                        <p th:if="${d.problem() == null and d.values().isEmpty()}" class="text-muted mb-1 ps-3">No
+                            parameter values: Jenkins uses the job's defaults.</p>
+                    </div>
+                    <p th:if="${grid.rows().isEmpty()}" class="text-danger small mb-1">No run of this draft could be read.</p>
+                </div>
+                <p th:if="${damagedBatch}" class="small text-danger mb-2" id="draft-damaged">A damaged draft cannot be
+                    launched; delete it.</p>
+                <form th:unless="${damagedBatch}" method="post" th:action="@{/batches/{n}/launch(n=${batch.number()})}"
+                      id="draft-form" class="mb-2">
+                    <div th:replace="~{fragments/launch-delay :: delayControl}"></div>
+                    <th:block th:if="${windowMinutes == null}">
+                        <div th:replace="~{fragments/layout :: launchConfirm('draft')}"></div>
+                    </th:block>
+                    <p th:if="${windowMinutes != null}" class="small text-muted mb-1"
+                       th:text="${'Launches confirmed · ' + windowMinutes + ' min left: no password needed.'}">Launches confirmed.</p>
+                    <button type="submit" class="btn btn-sm btn-primary mt-2">Launch once</button>
+                    <a class="btn btn-sm btn-link mt-2" th:href="@{/launch(draft=${batch.number()})}">Change values…</a>
+                    <a class="btn btn-sm btn-link mt-2" id="grant-draft"
+                       th:href="@{/agent/access/grant(batch=${batch.number()})}">Grant access…</a>
+                </form>
+                <p th:unless="${damagedBatch}" class="small text-muted mb-0">Launch once checks the stored values against the jobs in Jenkins; if one
+                    no longer fits, nothing is launched and the launch form opens with the values.</p>
+            </div>
+        </div>
+
+        <div th:if="${rerunnable}" class="mb-3" id="rerun-actions">
+            <details class="menu">
+                <summary class="btn btn-sm btn-outline-primary">Rerun ▾</summary>
+                <div class="menu-items small">
+                    <a th:href="@{/batches/{n}/rerun(n=${batch.number()},scope='all')}">Rerun all</a>
+                    <a th:if="${failedRuns}" th:href="@{/batches/{n}/rerun(n=${batch.number()},scope='failed')}">Rerun failed</a>
+                    <a th:href="@{/batches/{n}/rerun(n=${batch.number()},scope='changes')}">Rerun with changes…</a>
+                </div>
+            </details>
+        </div>
+        <p th:if="${downloadable or templateSavable}" class="mb-3">
+            <a th:if="${downloadable}" class="btn btn-sm btn-outline-secondary" id="download-link"
+               th:href="@{/batches/{n}/download(n=${batch.number()})}">Download…</a>
+            <a th:if="${templateSavable}" class="btn btn-sm btn-outline-secondary" id="save-template"
+               th:href="@{/templates/new(batch=${batch.number()})}">Save as template</a></p>
+        <!--/* a batch with a delay says when its next run goes, in the grid (batch-delay-note) */-->
+        <p th:if="${launching and delayNote == null}" class="small text-muted">The trigger requests are being sent.</p>
+
+        <form th:if="${stoppable}" method="post" th:action="@{/batches/{n}/stop(n=${batch.number()})}" id="stop-form"
+              class="mb-3">
+            <th:block th:if="${windowMinutes == null}">
+                <div th:replace="~{fragments/layout :: launchConfirm('stop')}"></div>
+            </th:block>
+            <p th:if="${windowMinutes != null}" class="small text-muted mb-1"
+               th:text="${'Launches confirmed · ' + windowMinutes + ' min left: no password needed.'}">Launches confirmed.</p>
+            <button type="submit" class="btn btn-sm btn-outline-danger mt-2">Stop batch</button>
+            <span class="small text-muted ms-2">Cancels queued runs, stops running builds and sends nothing more.</span>
+        </form>
+
+        <div th:replace="~{fragments/batch-grid :: grid}"></div>
+
+        <form th:if="${deletable}" method="post" th:action="@{/batches/{n}/delete(n=${batch.number()})}" id="delete-form"
+              class="mt-4" data-confirm="Delete this batch from the history? Its builds in Jenkins are not touched.">
+            <button type="submit" class="btn btn-sm btn-outline-danger">Delete from history</button>
+            <span class="small text-muted ms-2">Removes the batch and its stored values; the builds in Jenkins stay.</span>
+        </form>
+    </th:block>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Job access')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Job access</h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+    <p id="access-intro">The agent sees no job until a rule here allows it. A rule says <strong>which jobs</strong> and
+        <strong>what the agent may do with them</strong>.</p>
+    <p class="small text-muted" id="agent-access-info">This controls what the agent can do. What you see on the home
+        screen is set in <a th:href="@{/settings/display}">Settings → Job display</a>.</p>
+
+    <h2 class="h5">Access rules</h2>
+    <div class="table-responsive mb-4">
+        <table class="table table-sm align-middle" id="access-rules">
+            <thead>
+            <tr><th>Jobs</th><th>See jobs and builds (read)</th><th>Start builds (trigger)</th><th>Stop builds (stop)</th>
+                <th>Allowed parameter values</th><th>Note</th><th></th></tr>
+            </thead>
+            <tbody>
+            <tr th:if="${rules.isEmpty()}"><td colspan="7" class="text-muted">No rules: the agent sees no jobs.</td></tr>
+            <tr th:each="row : ${rules}" th:with="r=${row.rule()}">
+                <td class="mono text-break-all" th:text="${r.pattern()}">a/b/**</td>
+                <td th:unless="${r.read()}" colspan="3" class="rule-hidden fw-semibold" title="A rule without rights: these jobs are hidden from the agent">hidden</td>
+                <td th:if="${r.read()}">yes</td>
+                <td th:if="${r.read()}" th:text="${r.trigger()} ? 'yes' : '-'" th:classappend="${r.trigger()} ? 'text-danger fw-semibold'">-</td>
+                <td th:if="${r.read()}" th:text="${r.stop()} ? 'yes' : '-'" th:classappend="${r.stop()} ? 'text-danger fw-semibold'">-</td>
+                <td><pre class="description mono" th:text="${row.constraintsText()}"></pre></td>
+                <td class="text-break-all" th:text="${r.note()}">note</td>
+                <td><a class="btn btn-outline-secondary btn-sm" th:href="@{/agent/access/edit(pattern=${r.pattern()})}">Edit / delete</a></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <section class="card mb-4" id="rule-coverage-card">
+        <div class="card-header fw-semibold">Rule coverage</div>
+        <div class="card-body">
+            <p class="small text-muted">How many Jenkins items each rule decides about, read from Jenkins now. A rule
+                that matches nothing may contain a typo.</p>
+            <div th:replace="~{fragments/rule-coverage :: coverage}"></div>
+        </div>
+    </section>
+
+    <form method="post" th:action="@{/agent/access/add}" class="card mb-4" autocomplete="off">
+        <div class="card-header fw-semibold">Give access to jobs</div>
+        <div class="card-body">
+            <div th:replace="~{fragments/rule-form :: fields}"></div>
+            <div th:replace="~{fragments/layout :: confirm(${revision}, 'add')}"></div>
+            <button type="submit" class="btn btn-primary mt-3">Save rule</button>
+        </div>
+    </form>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

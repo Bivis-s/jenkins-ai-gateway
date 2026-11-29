@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Batches')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Batches</h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <form method="get" th:action="@{/batches}" class="row g-2 align-items-end mb-3" id="batches-filter">
+        <div class="col-sm-4 col-lg-2">
+            <label for="b-status" class="form-label small mb-1">Status</label>
+            <select id="b-status" name="status" class="form-select form-select-sm">
+                <option value="">any</option>
+                <option th:each="s : ${statuses}" th:value="${s.name()}" th:text="${s.name()}"
+                        th:selected="${s.name() == status}">DRAFT</option>
+            </select>
+        </div>
+        <div class="col-sm-4 col-lg-2">
+            <label for="b-source" class="form-label small mb-1">Source</label>
+            <select id="b-source" name="source" class="form-select form-select-sm">
+                <option value="">any</option>
+                <option value="ui" th:selected="${source == 'ui'}">UI</option>
+                <option value="agent" th:selected="${source == 'agent'}">Agent</option>
+            </select>
+        </div>
+        <div class="col-sm-4 col-lg-4">
+            <label for="b-q" class="form-label small mb-1">Batch or job name contains</label>
+            <input type="text" id="b-q" name="q" class="form-control form-control-sm" th:value="${q}" maxlength="200"
+                   autocomplete="off">
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+            <a class="btn btn-link btn-sm" th:href="@{/batches}">Reset</a>
+        </div>
+    </form>
+
+    <div th:if="${storeError != null}" class="alert alert-danger" role="alert" th:text="${storeError}">Unavailable.</div>
+
+    <p class="small text-muted">Drafts first, then the newest batches. Batch and job names come from the agent and
+        Jenkins: untrusted text, shown as text. History is kept until a batch is deleted.</p>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle small" id="batches">
+            <thead><tr><th>#</th><th>Created</th><th>Name</th><th>Status</th><th>Source</th><th>Duration</th>
+                <th>Runs</th></tr></thead>
+            <tbody>
+            <tr th:if="${rows.isEmpty()}"><td colspan="7" class="text-muted">No batches.</td></tr>
+            <tr th:each="r : ${rows}" th:with="b=${r.batch()}" th:classappend="${b.isDraft()} ? 'batch-draft'">
+                <td><a th:href="@{/batches/{n}(n=${b.number()})}" th:text="${'#' + b.number()}">#1</a></td>
+                <td class="text-nowrap"><time th:datetime="${fmt.isoTime(b.created())}" th:title="${fmt.time(b.created())}"
+                                              th:text="${fmt.shortTime(b.created())}">17 Nov 10:15</time></td>
+                <td class="text-break-all"><a th:href="@{/batches/{n}(n=${b.number()})}" th:text="${b.name()}">name</a>
+                    <span th:if="${r.damaged()}" class="badge text-bg-danger" th:id="${'batch-damaged-' + b.number()}"
+                          title="The stored data of this batch failed the integrity check; its job names may be forged.">damaged</span>
+                    <span th:if="${b.rerunOf() != null}" class="text-muted" th:text="${'· rerun of #' + b.rerunOf()}">· rerun of #1</span></td>
+                <td><span class="badge" th:classappend="${b.isDraft() ? 'text-bg-warning' : badges.batch(b.status())}"
+                          th:text="${b.status()}">SUCCESS</span></td>
+                <td class="text-break-all" th:text="${r.source()}">UI</td>
+                <td class="text-nowrap" th:text="${r.durationMs() == null ? '' : fmt.duration(r.durationMs())}">1 min</td>
+                <td class="text-nowrap" th:text="${r.summary()}">3 ✓ · 1 ✗</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+    <nav th:if="${page > 1 or hasMore}" aria-label="Pages" class="small">
+        <a th:if="${page > 1}" th:href="@{/batches(status=${status},source=${source},q=${q},page=${page - 1})}">Newer</a>
+        <span class="mx-2" th:text="${'Page ' + page}">Page 1</span>
+        <a th:if="${hasMore}" th:href="@{/batches(status=${status},source=${source},q=${q},page=${page + 1})}">Older</a>
+    </nav>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

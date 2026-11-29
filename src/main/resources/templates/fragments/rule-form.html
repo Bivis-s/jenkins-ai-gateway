@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* Fields of an allowlist rule form; ${form} is a JobsController.RuleForm, ${rightNotes} a JobsController.RightNotes.
+     "Allow" / "Hide these jobs from the agent" is decided on the server (JobsController.RuleForm.toRule): "Hide" stores
+     the rule without rights whatever boxes are ticked. Without JavaScript the rights stay visible; app.js hides them
+     while "Hide" is chosen. Longer explanations sit behind a "?" (<details class="help">); the trigger and stop
+     warnings are always visible. */-->
+<div th:fragment="fields">
+    <div class="mb-3">
+        <label for="pattern" class="form-label">Jobs</label>
+        <input type="text" id="pattern" name="pattern" class="form-control mono" required autocomplete="off"
+               placeholder="team/service/main or team/**" th:value="${form.pattern()}" aria-describedby="pattern-hint"
+               th:classappend="${error != null and error.is('pattern')} ? 'is-invalid'">
+        <div class="form-text" id="pattern-hint">A job's full name, or a folder followed by <code>/**</code> for
+            everything in it, for example <code>team/service/main</code> or <code>team/**</code>.</div>
+        <details class="help" id="help-pattern">
+            <summary aria-label="Help: how jobs are named and which rule wins" title="How jobs are named and which rule wins">?</summary>
+            <div th:replace="~{fragments/rule-form :: syntax}"></div>
+        </details>
+    </div>
+    <fieldset class="mb-2">
+        <legend class="form-label fs-6 mb-1">What the agent may do with these jobs</legend>
+        <div class="form-check">
+            <input class="form-check-input" type="radio" id="access-allow" name="access" value="allow"
+                   th:checked="${!form.hide()}" th:classappend="${error != null and error.is('access')} ? 'is-invalid'">
+            <label class="form-check-label" for="access-allow">Allow</label>
+        </div>
+        <div class="form-check">
+            <input class="form-check-input" type="radio" id="access-hide" name="access" value="hide"
+                   th:checked="${form.hide()}" th:classappend="${error != null and error.is('access')} ? 'is-invalid'">
+            <label class="form-check-label" for="access-hide">Hide these jobs from the agent</label>
+        </div>
+        <details class="help" id="help-hide">
+            <summary aria-label="Help: when to hide jobs" title="When to hide jobs">?</summary>
+            <div th:replace="~{fragments/rule-form :: exclusions}"></div>
+        </details>
+    </fieldset>
+    <div class="mb-2 ms-4" id="rule-rights" data-rule-rights>
+        <span class="form-label d-block mb-1">Rights (only for "Allow")</span>
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="read" name="read" value="true" th:checked="${form.read()}"
+                   th:classappend="${error != null and error.is('rights')} ? 'is-invalid'">
+            <label class="form-check-label" for="read">See jobs and builds (read)</label>
+            <span th:if="${rightNotes.noReadOperation()}" class="small text-warning-emphasis ms-1" id="read-note"><a
+                    th:href="@{/agent/operations}">no operation that reads jobs is enabled</a></span>
+        </div>
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="trigger" name="trigger" value="true" th:checked="${form.trigger()}"
+                   th:classappend="${error != null and error.is('rights')} ? 'is-invalid'">
+            <label class="form-check-label" for="trigger">Start builds (trigger)</label>
+            <span th:if="${rightNotes.triggerDisabled()}" class="small text-warning-emphasis ms-1" id="trigger-note"><a
+                    th:href="@{/agent/operations} + '#op-builds.trigger'">builds.trigger is disabled</a></span>
+        </div>
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="stop" name="stop" value="true" th:checked="${form.stop()}"
+                   th:classappend="${error != null and error.is('rights')} ? 'is-invalid'">
+            <label class="form-check-label" for="stop">Stop builds (stop)</label>
+            <span th:if="${rightNotes.stopDisabled()}" class="small text-warning-emphasis ms-1" id="stop-note"><a
+                    th:href="@{/agent/operations} + '#op-builds.stop'">builds.stop is disabled</a></span>
+        </div>
+        <div class="form-text">"Start builds" and "Stop builds" require "See jobs and builds".</div>
+    </div>
+    <div class="alert alert-warning small py-2">
+        <strong>Start builds (trigger):</strong> <span th:text="${triggerWarning}">warning</span>
+        <strong>Stop builds (stop):</strong> stops any running build of the job, including builds the agent did not start.
+    </div>
+    <div class="mb-3">
+        <label for="constraints" class="form-label">Allowed parameter values (optional)</label>
+        <textarea id="constraints" name="constraints" class="form-control mono" rows="3" aria-describedby="constraints-hint"
+                  placeholder="ENV=dev,staging&#10;DRY_RUN=true" th:text="${form.constraints()}"
+                  th:classappend="${error != null and error.is('parameterConstraints')} ? 'is-invalid'"></textarea>
+        <div class="form-text" id="constraints-hint">One parameter per line: <code>NAME=value1,value2</code>. When the
+            agent starts a build, each listed parameter must have one of these values.</div>
+        <details class="help" id="help-constraints">
+            <summary aria-label="Help: how parameter values are checked and written" title="How parameter values are checked and written">?</summary>
+            <div class="help-body small">The effective value (the agent's, or the Jenkins default if the agent omits it)
+                must be one of the listed values; a listed parameter that the job lacks blocks the build. Whitespace
+                around values is ignored; write <code>\,</code> for a comma and <code>\\</code> for a backslash inside a
+                value; an empty value (<code>NAME=</code>) allows the empty string. Lines starting with <code>#</code>
+                are ignored.</div>
+        </details>
+    </div>
+    <div class="mb-3">
+        <label for="note" class="form-label">Note (optional, for administrators only)</label>
+        <input type="text" id="note" name="note" class="form-control" autocomplete="off" maxlength="500"
+               th:value="${form.note()}" th:classappend="${error != null and error.is('note')} ? 'is-invalid'">
+    </div>
+</div>
+
+<!--/* Pattern syntax and which rule wins (behind the "?" of the Jobs field and of the Grant access page). */-->
+<div th:fragment="syntax" class="help-body small" id="rule-syntax">
+    <p class="mb-1">Jobs are named by their Jenkins full name, e.g. <code>platform/payments/main</code> (multibranch
+        branches as in Jenkins: <code>platform/payments/feature%2Flogin</code>).</p>
+    <ul class="mb-1">
+        <li><code>a/b/c</code> matches exactly that job.</li>
+        <li><code>a/b/**</code> matches every job below folder <code>a/b</code> at any depth, but not the folder
+            <code>a/b</code> itself.</li>
+        <li>No other wildcards and no regular expressions.</li>
+    </ul>
+    <p class="mb-0"><strong>Most specific rule wins:</strong> an exact name beats a folder, a deeper folder beats a
+        higher one. Rights are not combined across rules. A job without a matching rule is invisible to the agent.
+        At most 200 rules.</p>
+</div>
+
+<!--/* What "Hide these jobs from the agent" does (behind the "?" next to the choice). */-->
+<div th:fragment="exclusions" class="help-body small" id="rule-exclusion-note">
+    <p class="mb-0">"Hide" stores a rule without rights. Being more specific, it wins over a broader rule: e.g. Allow
+        <code>a/**</code> and Hide <code>a/secret/**</code> hides every job below <code>a/secret</code> and also the
+        item <code>a/secret</code> itself. Folders and multibranch projects are never triggered or stopped, whatever the
+        rule says; only jobs and branches are.</p>
+</div>
+</body>
+</html>

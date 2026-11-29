@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Entry details')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Journal entry <span th:text="${id}">1</span></h1>
+    <p th:text="${statusText}" th:classappend="${details.available()} ? 'text-success' : 'text-muted'">status</p>
+    <th:block th:if="${details.available()}">
+        <p th:if="${details.queueId() != null}">Jenkins queue id: <span class="mono" th:text="${details.queueId()}">1</span></p>
+        <pre th:if="${document != null}" class="description mono" id="journal-document" th:text="${document}">{}</pre>
+        <table class="table table-sm" th:if="${document == null or !details.parameters().isEmpty()}">
+            <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+            <tbody>
+            <tr th:if="${details.parameters().isEmpty()}"><td colspan="2" class="text-muted">No parameters.</td></tr>
+            <tr th:each="p : ${details.parameters()}">
+                <td class="mono text-break-all" th:text="${p.key}">NAME</td>
+                <td><pre class="description mono" th:text="${p.value}">value</pre></td>
+            </tr>
+            </tbody>
+        </table>
+    </th:block>
+    <a class="btn btn-outline-secondary" th:href="@{/history}">Back to history</a>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

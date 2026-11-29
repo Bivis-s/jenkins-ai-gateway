@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* Rule coverage on the Job access screen. Counted only on request (it reads the whole Jenkins tree); rendered
+     inline (GET /agent/access?coverage=true) or alone for HTMX (GET /agent/access/coverage). */-->
+<div th:fragment="coverage" id="rule-coverage" aria-live="polite">
+    <a th:if="${coverage == null and coverageError == null}" class="btn btn-sm btn-outline-secondary"
+       th:href="@{/agent/access(coverage=true)} + '#rule-coverage'" hx-get="/agent/access/coverage" hx-target="#rule-coverage"
+       hx-swap="outerHTML">Count matching Jenkins items</a>
+    <p th:if="${coverageError != null}" class="small text-warning-emphasis mb-0">
+        Coverage unknown: <span><th:block th:replace="~{fragments/layout :: message(${coverageError})}">Jenkins could not be read.</th:block></span></p>
+    <th:block th:if="${coverage != null}">
+        <p th:if="${coverage.counts().isEmpty()}" class="small text-muted mb-0">No rules.</p>
+        <table class="table table-sm mb-1" th:unless="${coverage.counts().isEmpty()}">
+            <thead><tr><th>Jobs</th><th>Jenkins items</th></tr></thead>
+            <tbody>
+            <tr th:each="e : ${coverage.counts()}">
+                <td class="mono text-break-all" th:text="${e.key}">a/**</td>
+                <td>
+                    <span th:if="${e.value > 0}" th:text="${e.value}">3</span>
+                    <span th:if="${e.value == 0}" class="text-warning-emphasis">Matches no job in Jenkins</span>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+        <p class="small text-muted mb-0">An item counts for the rule that decides about it (the most specific one).
+            <th:block th:if="${coverage.truncated()}">Jenkins has more items than the gateway reads at once (8 folder
+                levels, 20 000 items), so some counts may be too low.</th:block></p>
+    </th:block>
+</div>
+</body>
+</html>

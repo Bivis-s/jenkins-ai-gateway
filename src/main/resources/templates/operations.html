@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Operations')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Operations</h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+    <p class="text-muted">Each operation is enabled separately; a disabled operation is refused without contacting
+        Jenkins. Mutating operations are enabled only one by one. Every change asks for the master password.</p>
+
+    <section class="card mb-4">
+        <div class="card-header fw-semibold">Bulk actions</div>
+        <div class="card-body d-flex flex-column gap-3">
+            <form method="post" th:action="@{/agent/operations/bulk}" id="bulk-form" autocomplete="off">
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <label class="form-check-label small me-2"><input type="checkbox" class="form-check-input me-1"
+                            data-select-all="operationIds">Select all</label>
+                    <button type="submit" name="enabled" value="true" class="btn btn-outline-primary btn-sm">Enable selected</button>
+                    <button type="submit" name="enabled" value="false" class="btn btn-outline-secondary btn-sm">Disable selected</button>
+                </div>
+                <div class="form-text">Tick operations in the list below. Mutating operations cannot be enabled in
+                    bulk: use their own Enable button.</div>
+                <div th:replace="~{fragments/layout :: confirm(${revision}, 'bulk')}"></div>
+            </form>
+            <form method="post" th:action="@{/agent/operations/enable-read}" autocomplete="off">
+                <button type="submit" class="btn btn-outline-primary btn-sm">Enable all read operations</button>
+                <span class="form-text ms-2">Mutating operations stay as they are.</span>
+                <div th:replace="~{fragments/layout :: confirm(${revision}, 'enable-read')}"></div>
+            </form>
+            <form method="post" th:action="@{/agent/operations/disable-all}" autocomplete="off"
+                  data-confirm="Disable every operation? All agent calls except help and status are refused until you enable operations again.">
+                <button type="submit" class="btn btn-outline-danger btn-sm">Disable all operations</button>
+                <span class="form-text ms-2">Like every policy change, this needs the master password.</span>
+                <div th:replace="~{fragments/layout :: confirm(${revision}, 'disable-all')}"></div>
+            </form>
+        </div>
+    </section>
+
+    <div class="list-group mb-4">
+        <div class="list-group-item" th:each="op : ${rows}" th:id="'op-' + ${op.id()}">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                <div class="d-flex gap-2">
+                    <input type="checkbox" class="form-check-input mt-1" name="operationIds" form="bulk-form"
+                           th:value="${op.id()}" th:id="'sel-' + ${op.id()}" th:checked="${selected.contains(op.id())}"
+                           th:attr="aria-label='Select ' + ${op.id()}">
+                    <div>
+                        <label class="fw-semibold mono" th:for="'sel-' + ${op.id()}" th:text="${op.id()}">jobs.list</label>
+                        <span th:if="${op.mutating()}" class="badge text-bg-danger ms-1">mutating</span>
+                        <span th:unless="${op.mutating()}" class="badge text-bg-secondary ms-1">read</span>
+                        <span th:if="${op.enabled()}" class="badge text-bg-success ms-1">enabled</span>
+                        <span th:unless="${op.enabled()}" class="badge text-bg-light border ms-1">disabled</span>
+                        <div th:text="${op.summary()}">summary</div>
+                        <div class="small text-muted mono" th:text="${op.route()}">GET /api/v1/jobs</div>
+                    </div>
+                </div>
+                <form method="post" th:action="@{/agent/operations/toggle}" autocomplete="off">
+                    <input type="hidden" name="operationId" th:value="${op.id()}">
+                    <input type="hidden" name="enabled" th:value="${!op.enabled()}">
+                    <button type="submit" class="btn btn-sm"
+                            th:classappend="${op.enabled()} ? 'btn-outline-secondary' : (${op.mutating()} ? 'btn-danger' : 'btn-primary')"
+                            th:text="${op.enabled()} ? 'Disable' : 'Enable'">Enable</button>
+                    <div th:if="${error != null and errorForm == 'op:' + op.id()}" class="text-danger small" th:text="${error.message()}">error</div>
+                    <div th:replace="~{fragments/layout :: confirm(${revision}, 'op:' + ${op.id()})}"></div>
+                </form>
+            </div>
+            <div th:if="${op.warning() != null}" class="alert alert-warning small py-2 mt-2 mb-2" th:text="${op.warning()}">Warning</div>
+            <details class="mt-1">
+                <summary class="small">Description</summary>
+                <pre class="description mt-1" th:text="${op.description()}">description</pre>
+            </details>
+        </div>
+    </div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

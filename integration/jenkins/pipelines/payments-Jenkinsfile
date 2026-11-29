@@ -1,0 +1,13 @@
+// Jenkinsfile of the local git repository /srv/git/payments.git (branches: main, feature/login),
+// built by the multibranch project platform/payments.
+pipeline {
+    agent any
+    stages {
+        stage('Hello') {
+            steps {
+                echo "Hello from branch ${env.BRANCH_NAME}"
+                sh 'ls -la'
+            }
+        }
+    }
+}

@@ -1,0 +1,44 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+out/
+bin/
+
+# Personal AI agent files (shared instructions are in AGENTS.md)
+CLAUDE.local.md
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local gateway data (vault, journal, setup code) - never commit
+data/
+/data/
+*.vault
+*.db
+*.sqlite
+
+# Local env files with real values
+*.env
+!config/*.example.env
+
+# Test Jenkins build output (snapshot tarballs etc.)
+integration/jenkins/build/
+
+# Gateway data directories and backups, wherever they are created inside the checkout
+jenkins-gateway-dev-data/
+jenkins-gateway-data/
+backup/
+backups/
+*.tgz
+vault.bin
+vault.initialized
+setup-code
+journal.db*

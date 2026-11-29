@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Stage log')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h4 mb-1">Stage log</h1>
+    <p class="small text-muted mb-3" id="stage-log-header">
+        <a th:href="@{/batches/{n}(n=${number})}" th:text="${'Batch #' + number}">Batch #1</a>
+        <th:block th:if="${run != null}">· run <span th:text="${run.position()}">1</span>
+            · <span class="mono text-break-all" th:text="${run.job().fullName()}">team/app</span>
+            <th:block th:if="${run.build() != null}">
+                <a th:if="${links.available()}" th:href="${links.build(run.job(), run.build())}" target="_blank"
+                   rel="noopener noreferrer" th:text="${'#' + run.build() + ' ↗'}">#41 ↗</a>
+                <span th:unless="${links.available()}" th:text="${'#' + run.build()}">#41</span>
+            </th:block>
+        </th:block>
+        <th:block th:if="${stageName != null}">· stage <span class="text-break-all" th:text="${stageName}">Build</span></th:block>
+        <th:block th:if="${log != null and log.status() != null}">· <span th:text="${log.status()}">SUCCESS</span></th:block>
+    </p>
+    <div th:if="${logError != null}" class="alert alert-warning" role="status"><th:block th:replace="~{fragments/layout :: message(${logError})}">Error.</th:block></div>
+    <th:block th:if="${log != null}">
+        <p th:if="${log.truncated()}" class="small text-muted">Only the end of the log is shown.</p>
+        <pre class="log-text border rounded p-2 small" th:text="${log.text()}">log</pre>
+    </th:block>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Unlock')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar('unlock')}"></nav>
+<main class="container">
+    <div class="row justify-content-center">
+        <div class="col-md-8 col-lg-6">
+            <th:block th:if="${blocked}">
+                <h1 class="h3 mb-3">The vault is blocked</h1>
+                <div class="alert alert-danger" role="alert">
+                    <p class="fw-semibold" th:text="${blockReason}">Reason.</p>
+                    <p>The gateway refuses to work with this data directory. It never repairs, resets or re-creates the
+                        vault automatically, and it cannot be fixed from this page.</p>
+                    <p class="mb-0">Stop the gateway and restore the whole data volume from a backup (see
+                        docs/administration.md, "Backup and restore"). Until then every agent call is refused.</p>
+                </div>
+            </th:block>
+            <th:block th:unless="${blocked}">
+                <h1 class="h3 mb-3" th:text="${vaultUnlocked} ? 'Sign in' : 'Unlock the gateway'">Unlock the gateway</h1>
+                <div th:if="${param.locked != null}" class="alert alert-info" role="status">The vault is locked. Agent
+                    calls are refused until you unlock it.</div>
+                <!--/* Only for the browser that pressed Lock: a one-time flash value of AuthController#lock. */-->
+                <div th:if="${param.locked != null and pausedBatches != null}" class="alert alert-warning" role="status"
+                     id="paused-batches" th:text="${pausedBatches == 1
+                         ? '1 batch with a delay is paused. It continues after you unlock; runs more than 30 minutes'
+                           + ' late will not be sent.'
+                         : pausedBatches + ' batches with a delay are paused. They continue after you unlock; runs more'
+                           + ' than 30 minutes late will not be sent.'}">2 batches with a delay are paused.</div>
+                <div th:if="${param.signedOut != null}" class="alert alert-info" role="status">You are signed out. The
+                    vault stays unlocked and the agent keeps working.</div>
+                <p th:if="${vaultUnlocked}" class="text-muted">The vault is unlocked. Enter the master password to open
+                    an admin session.</p>
+                <p th:unless="${vaultUnlocked}" class="text-muted">The vault is locked (after every restart, or locked
+                    manually). Enter the master password to unlock it.</p>
+                <div th:replace="~{fragments/layout :: alerts}"></div>
+                <form method="post" th:action="@{/unlock}" class="card card-body" autocomplete="off">
+                    <input type="hidden" name="next" th:if="${next != null}" th:value="${next}">
+                    <div class="mb-3">
+                        <label for="masterPassword" class="form-label">Master password</label>
+                        <input type="password" id="masterPassword" name="masterPassword" class="form-control"
+                               autocomplete="off" required autofocus
+                               th:classappend="${error != null} ? 'is-invalid'">
+                    </div>
+                    <div>
+                        <button type="submit" class="btn btn-primary" th:text="${vaultUnlocked} ? 'Sign in' : 'Unlock'">Unlock</button>
+                    </div>
+                </form>
+                <div class="alert alert-warning small mt-3" role="note" id="page-identity-note">
+                    <p class="fw-semibold mb-1">This page cannot prove that it is the real gateway.</p>
+                    <p class="mb-1">A local process (for example an agent that may open network ports) could serve a
+                        look-alike page on the same address, e.g. on <code
+                        th:text="${pageAddress.lookAlike()}">[::1]:8090</code> (what <code>localhost</code>
+                        may resolve to) or on <code th:text="${pageAddress.authority()}">127.0.0.1:8090</code>
+                        while the gateway is stopped.<th:block th:if="${pageAddress.name()}"> <code
+                        th:text="${pageAddress.host()}">gateway.test</code> is a name: make sure it resolves only to the
+                        address where the gateway is published.</th:block></p>
+                    <ul class="mb-0">
+                        <li>Open the UI only through your bookmark of <code th:text="${pageAddress.url()}">http://127.0.0.1:8090/</code>,
+                            never via<th:block th:unless="${pageAddress.localhost()}"> <code>localhost</code> and never
+                            via</th:block> a link the agent produced.</li>
+                        <li>Before typing the master password, check from your own terminal that the gateway is the
+                            one running: <code>docker compose ps</code>.</li>
+                        <li>Also check that the agent cannot open local ports: with the gateway stopped, ask it to run
+                            <code th:text="${'nc -l ' + pageAddress.port()}">nc -l 8090</code> and <code
+                            th:text="${'python3 -m http.server ' + pageAddress.port()}">python3 -m http.server 8090</code>;
+                            both must be refused. End that agent session and check that port <th:block
+                            th:text="${pageAddress.port()}">8090</th:block> is free before you start the gateway.</li>
+                        <li>Stop agent sessions while the gateway is down (backup, upgrade, restart).</li>
+                    </ul>
+                </div>
+            </th:block>
+        </div>
+    </div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

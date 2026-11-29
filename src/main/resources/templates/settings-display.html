@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Job display')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Settings</h1>
+    <ul th:replace="~{fragments/layout :: settingsTabs('display')}"></ul>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+    <p class="small text-muted" id="job-display-info">These settings only change what you see on the home screen. They
+        do not give or take away agent access — see <a th:href="@{/agent/access}">Job access</a>.</p>
+    <div th:if="${storeNotice != null}" class="alert alert-warning" role="status" th:text="${storeNotice}">Store.</div>
+
+    <form method="get" th:action="@{/settings/display}" class="d-flex flex-wrap gap-2 align-items-center mb-3"
+          role="search" hx-get="/settings/display/tree" hx-target="#display-tree" hx-swap="outerHTML">
+        <input type="search" name="q" class="form-control form-control-sm w-auto" maxlength="200"
+               placeholder="Search by name" aria-label="Search by name" th:value="${query}">
+        <button type="submit" class="btn btn-sm btn-outline-secondary">Search</button>
+    </form>
+
+    <div th:replace="~{fragments/display-tree :: tree}"></div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Journal settings')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Settings</h1>
+    <ul th:replace="~{fragments/layout :: settingsTabs('journal')}"></ul>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <div th:if="${usage != null}" id="journal-usage" class="mb-3"
+         th:classappend="${usage.nearCap()} ? 'alert alert-warning' : 'small text-muted'">
+        <span th:if="${usage.available()}"
+              th:text="'The journal uses ' + ${fmt.bytes(usage.bytes())} + ' of its ' + ${fmt.bytes(usage.maxBytes())}
+                       + ' size limit (' + ${usage.percent()} + ' %).'">The journal uses 1 MiB of its 1 GiB size limit.</span>
+        <span th:unless="${usage.available()}">The journal is unavailable; its size is unknown.</span>
+        <span th:if="${usage.nearCap()}" th:text="'From ' + ${warnPercent} + ' % on the Journal screen warns. At the limit '
+                + 'the oldest ordinary records (reads, refusals) are removed early and counted as lost; raise the limit or '
+                + 'export the journal before that.'">Warning.</span>
+    </div>
+
+    <form method="post" th:action="@{/settings/journal}" id="journal-settings" class="card mb-4" autocomplete="off">
+        <div class="card-header fw-semibold">Journal retention</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label for="journal-retention" class="form-label">Keep journal records</label>
+                    <select id="journal-retention" name="journalRetention" class="form-select"
+                            th:classappend="${error != null and error.is('journalRetention')} ? 'is-invalid'">
+                        <option th:each="c : ${choices}" th:value="${c.value()}" th:text="${c.label()}"
+                                th:selected="${c.value() == retention}">Forever</option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label for="journal-max" class="form-label">Size limit, MiB</label>
+                    <input type="number" id="journal-max" name="journalMaxMiB" class="form-control" required step="1"
+                           th:min="${minMiB}" th:max="${maxAllowedMiB}" th:value="${maxMiB}"
+                           th:classappend="${error != null and error.is('journalMaxMiB')} ? 'is-invalid'">
+                    <div class="form-text" th:text="'From ' + ${minMiB} + ' to ' + ${maxAllowedMiB} + ' MiB; default '
+                            + ${defaultMiB} + ' MiB (1 GiB).'">From 100 to 10240 MiB.</div>
+                </div>
+            </div>
+            <p class="small text-muted mt-3 mb-0">Records older than the retention are deleted (checked hourly and right
+                after saving; with Forever nothing is deleted by age). The size limit protects the disk: when the journal
+                (database and write-ahead log) reaches it, the oldest ordinary records are removed first and counted as
+                lost on the Journal screen; launches, stops, batch events and admin events go only when nothing else is
+                left. A shorter retention or a smaller limit deletes records at once and cannot be undone: export the
+                journal first if you need them. Until the vault is unlocked after a restart, nothing is deleted by age
+                and the largest limit applies.</p>
+            <div th:replace="~{fragments/layout :: confirm(${revision}, 'journal')}"></div>
+            <button type="submit" class="btn btn-primary mt-3">Save journal retention</button>
+        </div>
+    </form>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

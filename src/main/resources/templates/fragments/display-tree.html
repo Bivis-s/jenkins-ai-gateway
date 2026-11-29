@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* The Job display tree: one folder level (or search matches) with a "Show" tick per item, Show all / Hide all for
+     the listed items and "Set as home" per folder (one home folder, the Jenkins root by default). Rendered inside
+     settings-display.html and alone for HTMX (GET /settings/display/tree). */-->
+<div th:fragment="tree" id="display-tree" hx-target="#display-tree" hx-swap="outerHTML">
+    <div th:if="${treeError != null}" class="alert alert-warning" role="status"><th:block th:replace="~{fragments/layout :: message(${treeError})}">Error.</th:block></div>
+
+    <th:block th:if="${tree != null}">
+        <nav aria-label="Folder path" th:if="${tree.query().isEmpty()}" class="mb-2">
+            <ol class="breadcrumb mb-0">
+                <li class="breadcrumb-item" th:each="c, it : ${tree.breadcrumbs()}" th:classappend="${it.last} ? 'active'">
+                    <span th:if="${it.last}" th:text="${c.label()}">Jenkins</span>
+                    <a th:unless="${it.last}"
+                       th:href="@{/settings/display(folder=${c.folder().isPresent() ? c.folder().get().fullName() : ''})}"
+                       th:attr="hx-get=@{/settings/display/tree(folder=${c.folder().isPresent() ? c.folder().get().fullName() : ''})}"
+                       th:text="${c.label()}">Jenkins</a>
+                </li>
+            </ol>
+        </nav>
+        <p th:unless="${tree.query().isEmpty()}" class="mb-2">Items matching <span class="mono" th:text="${tree.query()}">q</span>
+            &middot; <a th:href="@{/settings/display}" th:attr="hx-get=@{/settings/display/tree}">Back to the folder list</a></p>
+        <p th:if="${tree.more()}" class="small text-muted">Only the first 200 matches are listed; refine the search.</p>
+        <p th:if="${tree.truncated()}" class="small text-muted">Jenkins has more items than the gateway reads at once
+            (8 folder levels, 20 000 items); some items are not listed.</p>
+
+        <!--/* "Set as home" buttons submit this form (their form attribute): only the home folder is saved, the ticks of
+             the table are left alone. */-->
+        <form method="post" th:action="@{/settings/display/save}" id="home-form">
+            <input type="hidden" name="folder" th:value="${tree.folder().isPresent() ? tree.folder().get().fullName() : ''}">
+            <input type="hidden" name="q" th:value="${tree.query()}">
+        </form>
+
+        <form method="post" th:action="@{/settings/display/save}" id="display-form">
+            <input type="hidden" name="folder" th:value="${tree.folder().isPresent() ? tree.folder().get().fullName() : ''}">
+            <input type="hidden" name="q" th:value="${tree.query()}">
+            <p th:if="${tree.rows().isEmpty()}" class="text-muted">No items here.</p>
+            <table class="table table-sm align-middle" th:unless="${tree.rows().isEmpty()}">
+                <thead><tr><th>Show</th><th>Name</th><th>Agent</th><th>Home</th></tr></thead>
+                <tbody>
+                <tr th:each="row, it : ${tree.rows()}" th:with="name=${row.item().fullName().fullName()}">
+                    <td>
+                        <input type="hidden" name="item" th:value="${name}">
+                        <input class="form-check-input" type="checkbox" name="shown" th:value="${name}"
+                               th:id="${'show-' + it.index}" th:checked="${!row.hidden()}"
+                               th:attr="aria-label=${'Show ' + name}">
+                    </td>
+                    <td class="text-break-all">
+                        <a th:if="${row.container()}" th:href="@{/settings/display(folder=${name})}"
+                           th:attr="hx-get=@{/settings/display/tree(folder=${name})}"
+                           th:text="${tree.query().isEmpty() ? row.item().fullName().name() : name}">folder</a>
+                        <span th:unless="${row.container()}"
+                              th:text="${tree.query().isEmpty() ? row.item().fullName().name() : name}">job</span>
+                        <span class="small text-muted" th:if="${row.container()}">folder</span>
+                        <div class="small text-muted" th:if="${row.hiddenBy().isPresent()}">Hidden with the folder
+                            <span class="mono" th:text="${row.hiddenBy().get().fullName()}">a</span>.</div>
+                    </td>
+                    <td><span th:if="${row.badge() != null}" class="badge agent-badge"
+                              th:classappend="${row.badge().readable()} ? 'text-bg-info' : 'text-bg-light'"
+                              th:title="${'Rule: ' + row.badge().tooltip()}" th:text="${row.badge().text()}">R</span></td>
+                    <td>
+                        <span th:if="${row.home()}" class="badge text-bg-primary">Home</span>
+                        <button th:if="${row.container() and !row.home()}" type="submit" form="home-form" name="home"
+                                th:value="${name}" class="btn btn-sm btn-outline-secondary py-0"
+                                th:attr="aria-label=${'Set ' + name + ' as home'}">Set as home</button>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+            <p class="mb-3" id="display-home">
+                <th:block th:if="${tree.home().isEmpty()}">The home screen opens at the Jenkins root.</th:block>
+                <th:block th:if="${tree.home().isPresent()}">The home screen opens at
+                    <span class="mono text-break-all" th:text="${tree.home().get().fullName()}">a/b</span>.
+                    <button type="submit" form="home-form" name="home" value=""
+                            class="btn btn-sm btn-link align-baseline p-0">Open at the Jenkins root instead</button>
+                </th:block>
+            </p>
+            <p class="small text-muted">An unticked folder hides everything inside it. Save, Show all and Hide all
+                apply to the items listed here only.</p>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="submit" class="btn btn-primary">Save</button>
+                <th:block th:unless="${tree.rows().isEmpty()}">
+                    <button type="submit" name="all" value="show" class="btn btn-outline-secondary">Show all</button>
+                    <button type="submit" name="all" value="hide" class="btn btn-outline-secondary">Hide all</button>
+                </th:block>
+            </div>
+        </form>
+
+        <section th:unless="${tree.missing().isEmpty()}" class="mt-4" id="display-missing">
+            <h2 class="h6">Settings of items that are no longer in Jenkins</h2>
+            <ul class="list-unstyled">
+                <li th:each="m : ${tree.missing()}" class="d-flex gap-2 align-items-center mb-1">
+                    <span class="mono text-break-all" th:text="${m}">old/job</span>
+                    <form method="post" th:action="@{/settings/display/forget}">
+                        <input type="hidden" name="name" th:value="${m}">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Forget</button>
+                    </form>
+                </li>
+            </ul>
+        </section>
+    </th:block>
+</div>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Jobs')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <!--/* Compact status strip: vault, Jenkins, operations, tokens, journal. */-->
+    <div class="status-strip small mb-3" id="status-strip">
+        <span><span class="badge text-bg-success">Vault unlocked</span>
+            <span class="text-muted">revision <span th:text="${view.revision()}">1</span></span></span>
+        <span th:if="${view.jenkins().configured()}" th:with="check=${view.jenkins().lastCheck()}">Jenkins
+            <span class="mono text-break" th:text="${view.jenkins().url()}">https://jenkins.example</span>
+            <span th:if="${check == null}" class="text-muted">(not tested yet)</span>
+            <span th:if="${check != null and check.ok()}" class="text-success"
+                  th:title="${fmt.time(check.checkedAt())}">(last test OK)</span>
+            <span th:if="${check != null and !check.ok()}" class="text-danger"
+                  th:title="${fmt.time(check.checkedAt())}">(last test failed)</span></span>
+        <span th:unless="${view.jenkins().configured()}">Jenkins not configured.
+            <a th:href="@{/settings/jenkins}">Configure Jenkins</a></span>
+        <span><a th:href="@{/agent/operations}">Operations</a>: <span th:text="${enabledRead}">0</span> of
+            <span th:text="${totalRead}">12</span> read enabled<th:block th:if="${enabledMutate.isEmpty()}">, no mutating</th:block><th:block
+                    th:unless="${enabledMutate.isEmpty()}">, mutating: <span class="mono text-warning-emphasis"
+                    th:text="${#strings.listJoin(enabledMutate, ', ')}">builds.trigger</span></th:block></span>
+        <span><a th:href="@{/agent/access}">Job access</a>: <span th:text="${view.rules().size()}">0</span> rule(s)</span>
+        <span><a th:href="@{/agent/tokens}">Agent tokens</a>: <span th:text="${activeTokens}">0</span> active</span>
+        <span th:if="${journalAvailable}"><a th:href="@{/history}">Journal</a> available</span>
+        <span th:unless="${journalAvailable}" class="text-danger">Journal unavailable (agent calls keep working)</span>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-2">
+        <h1 class="h3 mb-0">Jobs</h1>
+        <form method="get" th:action="@{/}" class="d-flex flex-wrap gap-2 align-items-center" role="search"
+              hx-get="/browse" hx-target="#browse" hx-swap="outerHTML" th:if="${jenkinsConfigured}">
+            <input type="search" name="q" id="q" class="form-control form-control-sm" maxlength="200"
+                   placeholder="Search jobs by name" aria-label="Search jobs by name" th:value="${query}">
+            <input type="hidden" name="asAgent" value="true" th:if="${asAgent}">
+            <button type="submit" class="btn btn-sm btn-outline-secondary">Search</button>
+        </form>
+    </div>
+
+    <div th:replace="~{fragments/browse :: list}"></div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

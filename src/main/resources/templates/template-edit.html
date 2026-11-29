@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('New template')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">New template</h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <div th:if="${editorError != null}" class="alert alert-warning" role="alert" id="editor-error">
+        <span th:text="${editorError}">Could not open the editor.</span>
+        <a th:href="@{/templates}">Back to the templates</a>
+    </div>
+
+    <!--/* One form, no JavaScript needed: the job list travels as hidden inputs; every button but Save only changes
+         the list shown here. The first (invisible) button is the default for the Enter key: it refreshes the editor
+         and runs the search. */-->
+    <form th:if="${draft != null}" method="post" th:action="@{/templates/create}" id="template-form">
+        <button type="submit" name="op" value="refresh" class="visually-hidden" tabindex="-1" aria-hidden="true"
+                formnovalidate>Refresh</button>
+        <input th:if="${draft.clonedFrom() != null}" type="hidden" name="clonedFrom" th:value="${draft.clonedFrom()}">
+        <!--/* Opened from the cart: the cart as it was then; saving empties the cart if it is still the same. */-->
+        <input th:each="cj : ${cartJobs}" type="hidden" name="cartJob" th:value="${cj}">
+        <p th:if="${cartJobs != null}" class="small text-muted" id="from-cart">From the batch. Saving the template
+            empties the batch, unless it was changed meanwhile.</p>
+        <p th:if="${sourceName != null}" class="small" id="clone-source">Clone of
+            <span class="fw-semibold text-break-all" th:text="${sourceName}">Release</span>. Saving creates a new
+            template; the source template is not changed.</p>
+        <p th:if="${sourceGone}" class="small text-warning-emphasis" id="clone-source">The template this one was cloned
+            from was deleted; it will be saved without the link.</p>
+        <p th:if="${sourceDamaged}" class="small text-danger" id="clone-source">The template this one was cloned from
+            failed the integrity check, so it cannot be verified. A clone of it cannot be saved: delete the damaged
+            template and create a new one.</p>
+
+        <div class="mb-3 col-lg-6">
+            <label for="t-name" class="form-label small mb-1">Name (required)</label>
+            <input type="text" id="t-name" name="name" class="form-control form-control-sm" maxlength="120" required
+                   autocomplete="off" th:value="${draft.name()}"
+                   th:classappend="${error != null and error.is('name')} ? 'is-invalid'">
+        </div>
+        <div class="mb-3 col-lg-8">
+            <label for="t-description" class="form-label small mb-1">Description (optional, at most 1000 characters)</label>
+            <textarea id="t-description" name="description" class="form-control form-control-sm" rows="3"
+                      maxlength="1000" th:text="${draft.description()}"
+                      th:classappend="${error != null and error.is('description')} ? 'is-invalid'">Description</textarea>
+        </div>
+
+        <h2 class="h5">Jobs</h2>
+        <p class="small text-muted mb-1">Jobs may repeat; each entry becomes one run. No parameter values are stored:
+            launching the template shows the current Jenkins defaults.</p>
+        <table class="table table-sm align-middle small" id="template-jobs"
+               th:classappend="${error != null and error.is('job')} ? 'border-danger'">
+            <tbody>
+            <tr th:if="${draft.jobs().isEmpty()}"><td class="text-muted">No jobs yet. Search below to add one.</td></tr>
+            <tr th:each="j, it : ${draft.jobs()}">
+                <td class="text-muted" th:text="${it.count + '.'}">1.</td>
+                <td class="mono text-break-all w-100" th:text="${j.fullName()}">team/app
+                </td>
+                <td class="text-nowrap">
+                    <input type="hidden" name="job" th:value="${j.fullName()}">
+                    <button type="submit" name="op" th:value="${'up-' + it.count}" class="btn btn-outline-secondary btn-sm py-0"
+                            th:disabled="${it.first}" formnovalidate title="Move up">↑</button>
+                    <button type="submit" name="op" th:value="${'down-' + it.count}" class="btn btn-outline-secondary btn-sm py-0"
+                            th:disabled="${it.last}" formnovalidate title="Move down">↓</button>
+                    <button type="submit" name="op" th:value="${'remove-' + it.count}" class="btn btn-outline-danger btn-sm py-0"
+                            formnovalidate title="Remove">×</button>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+        <p class="small" th:classappend="${tooMany} ? 'text-warning-emphasis' : 'text-muted'" id="template-count"><span
+           th:text="${draft.jobs().size() + ' of at most ' + maxRuns + ' jobs'}">3 of at most 15 jobs</span>
+            (<a th:href="@{/settings} + '#limit-maxBatchRuns'">the batch limit</a>)</p>
+
+        <div class="card mb-3">
+            <div class="card-body">
+                <label for="t-q" class="form-label small mb-1">Add a job: search Jenkins by name</label>
+                <div class="d-flex gap-2 col-lg-6">
+                    <input type="text" id="t-q" name="q" class="form-control form-control-sm" maxlength="200"
+                           autocomplete="off" th:value="${q}"
+                           th:classappend="${error != null and error.is('add')} ? 'is-invalid'">
+                    <button type="submit" name="op" value="search" class="btn btn-outline-primary btn-sm"
+                            formnovalidate>Search</button>
+                </div>
+                <p th:if="${searchError != null}" class="small text-danger mt-2 mb-0"><th:block th:replace="~{fragments/layout :: message(${searchError})}">Error.</th:block></p>
+                <th:block th:if="${search != null}">
+                    <p th:if="${search.rows().isEmpty()}" class="small text-muted mt-2 mb-0">No job matches.</p>
+                    <ul th:unless="${search.rows().isEmpty()}" class="list-unstyled small mt-2 mb-0" id="template-search">
+                        <li th:each="r : ${search.rows()}" class="d-flex align-items-center gap-2 mb-1">
+                            <span class="mono text-break-all" th:text="${r.item().fullName().fullName()}">team/app</span>
+                            <span th:if="${r.container()}" class="text-muted">(folder)</span>
+                            <button th:unless="${r.container()}" type="submit" name="add"
+                                    th:value="${r.item().fullName().fullName()}" class="btn btn-outline-secondary btn-sm py-0"
+                                    th:disabled="${full}" formnovalidate>Add</button>
+                        </li>
+                    </ul>
+                    <p th:if="${search.more()}" class="small text-muted mb-0">More jobs match; refine the search.</p>
+                </th:block>
+            </div>
+        </div>
+
+        <button type="submit" name="op" value="save" class="btn btn-primary">Save template</button>
+        <a class="btn btn-link" th:href="@{/templates}">Cancel</a>
+    </form>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

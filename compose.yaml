@@ -1,0 +1,39 @@
+# Jenkins AI Gateway (container rules: AGENTS.md §2 invariant 12). Start: docker compose up -d   UI: http://127.0.0.1:8090
+# The agent must NOT have access to Docker (README.md, first section): otherwise the gateway gives no protection.
+services:
+  jenkins-gateway:
+    build:
+      context: .
+    image: jenkins-ai-gateway:local
+    # One instance per volume; the process also locks the data directory.
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    ports:
+      # Loopback of the host only.
+      - "127.0.0.1:8090:8080"
+    volumes:
+      - jenkins-gateway-data:/data
+    environment:
+      # Inside the container the process listens on 0.0.0.0:8080 (published above on host loopback only).
+      GATEWAY_BIND_ADDRESS: "0.0.0.0"
+      GATEWAY_PORT: "8080"
+      # Exact Host header values accepted (DNS-rebinding protection).
+      GATEWAY_ALLOWED_HOSTS: "127.0.0.1:8090"
+      # Origin shown to the agent in the help texts and the CLAUDE.md snippet (loopback http only).
+      GATEWAY_PUBLIC_BASE_URL: "http://127.0.0.1:8090"
+    pids_limit: 256
+    # Bounds the heap (the JVM uses -XX:MaxRAMPercentage=75 of this) so a request flood cannot exhaust the host.
+    mem_limit: 768m
+    stop_grace_period: 30s
+    # No docker socket, no privileged mode, no host bind mounts.
+
+volumes:
+  jenkins-gateway-data:
+    name: jenkins-gateway-data

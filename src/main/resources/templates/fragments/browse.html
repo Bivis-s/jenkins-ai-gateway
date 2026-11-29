@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* The job list of the home screen: one folder level or search results. Rendered inside home.html and alone for
+     HTMX (GET /browse). Every Jenkins-derived text is escaped (th:text); links to Jenkins open in a new tab without
+     the opener or a referrer. "Add to batch" posts through htmx and gets the cart dock back (#cart-dock, outerHTML
+     inherited from this list); without JavaScript it returns to this folder, search and view. */-->
+<div th:fragment="list" id="browse" hx-target="#browse" hx-swap="outerHTML" aria-live="polite">
+
+    <div th:if="${browseError != null}" class="alert alert-warning" role="status" id="browse-error">
+        <span><th:block th:replace="~{fragments/layout :: message(${browseError})}">Could not read the job list.</th:block></span>
+        <a th:unless="${jenkinsConfigured}" th:href="@{/settings/jenkins}">Configure the Jenkins connection</a>
+        <a th:if="${jenkinsConfigured}" th:href="@{/(folder='',asAgent=${asAgent})}">Show the Jenkins root</a>
+    </div>
+
+    <!--/* ---------------------------------------------------------------- search results */-->
+    <th:block th:if="${search != null}">
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <span th:text="${search.rows().size() + (search.more() ? '+' : '') + ' item(s) match'}">3 items match</span>
+            <span class="mono" th:text="${search.query()}">query</span>
+            <a class="ms-auto" th:href="@{/(asAgent=${asAgent})}"
+               th:attr="hx-get=@{/browse(asAgent=${asAgent})}">Back to the folder list</a>
+        </div>
+        <div th:if="${search.storeNotice() != null}" class="alert alert-warning small py-2" th:text="${search.storeNotice()}">Store.</div>
+        <p th:if="${search.more()}" class="small text-muted">Only the first 200 matches are listed; refine the search.</p>
+        <p th:if="${search.indexTruncated()}" class="small text-muted">Jenkins has more items than the search covers
+            (8 folder levels, 20 000 items); some matches may be missing.</p>
+        <p th:if="${asAgent}" class="small text-muted">Showing only what the agent can see.</p>
+        <p th:if="${search.rows().isEmpty()}" class="text-muted">No item matches.</p>
+        <table class="table table-sm align-middle" th:unless="${search.rows().isEmpty()}">
+            <thead><tr><th>Name</th><th>Kind</th><th>Agent</th><th></th></tr></thead>
+            <tbody>
+            <tr th:each="row : ${search.rows()}">
+                <td class="text-break-all">
+                    <a th:if="${row.container()}" th:href="@{/(folder=${row.item().fullName().fullName()},asAgent=${asAgent})}"
+                       th:attr="hx-get=@{/browse(folder=${row.item().fullName().fullName()},asAgent=${asAgent})}"
+                       th:text="${row.item().fullName().fullName()}">folder</a>
+                    <a th:unless="${row.container()}"
+                       th:href="@{/(folder=${row.parent().isPresent() ? row.parent().get().fullName() : ''},asAgent=${asAgent})}"
+                       th:attr="hx-get=@{/browse(folder=${row.parent().isPresent() ? row.parent().get().fullName() : ''},asAgent=${asAgent})}"
+                       th:text="${row.item().fullName().fullName()}" title="Open the folder of this job">job</a>
+                    <th:block th:unless="${row.container()}">
+                        <span class="badge text-bg-warning" th:if="${row.ability().kind().name() == 'DISABLED_WARN'}"
+                              th:title="${row.ability().reason()}">disabled</span>
+                        <div class="small text-muted" th:if="${row.ability().shownDisabled()}"
+                             th:text="${row.ability().reason()}">Can't run from the gateway.</div>
+                    </th:block>
+                </td>
+                <td class="small" th:text="${#strings.capitalize(#strings.toLowerCase(row.item().kind().name()))}">Pipeline</td>
+                <td><span th:if="${row.badge() != null}" class="badge agent-badge"
+                          th:classappend="${row.badge().readable()} ? 'text-bg-info' : 'text-bg-light'"
+                          th:title="${'Rule: ' + row.badge().tooltip()}" th:text="${row.badge().text()}">R</span></td>
+                <td class="text-end text-nowrap">
+                    <th:block th:if="${row.ability().launchable()}">
+                        <a class="btn btn-outline-primary btn-sm py-0 launch-run"
+                           th:href="@{/launch(job=${row.item().fullName().fullName()})}"
+                           th:title="${row.ability().reason()}">Run</a>
+                        <form method="post" th:action="@{/cart/add}" hx-post="/cart/add" hx-target="#cart-dock" class="d-inline">
+                            <input type="hidden" name="job" th:value="${row.item().fullName().fullName()}">
+                            <input type="hidden" name="q" th:value="${search.query()}">
+                            <input type="hidden" name="asAgent" th:value="${asAgent}">
+                            <span th:title="${cart != null and cart.full()} ? ${'A batch can have at most ' + cart.max() + ' runs (Runs in one batch on Settings → Limits and password).'} : ${row.ability().reason()}">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm py-0 cart-add"
+                                        th:disabled="${cart != null and cart.full()}">Add to batch</button></span>
+                        </form>
+                    </th:block>
+                    <span th:if="${row.ability().shownDisabled()}" th:title="${row.ability().reason()}"
+                          class="launch-blocked" tabindex="0">
+                        <button type="button" class="btn btn-outline-primary btn-sm py-0" disabled>Run</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0" disabled>Add to batch</button>
+                    </span>
+                    <a th:if="${links.available()}" th:href="${links.job(row.item().fullName())}"
+                       target="_blank" rel="noopener noreferrer" class="small ms-1">Open in Jenkins</a></td>
+            </tr>
+            </tbody>
+        </table>
+    </th:block>
+
+    <!--/* ---------------------------------------------------------------- one folder level */-->
+    <th:block th:if="${browse != null}">
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <nav aria-label="Folder path">
+                <ol class="breadcrumb mb-0">
+                    <li class="breadcrumb-item" th:each="c, it : ${browse.breadcrumbs()}" th:classappend="${it.last} ? 'active'">
+                        <span th:if="${it.last}" th:text="${c.label()}">Jenkins</span>
+                        <a th:unless="${it.last}"
+                           th:href="@{/(folder=${c.folder().isPresent() ? c.folder().get().fullName() : ''},asAgent=${asAgent})}"
+                           th:attr="hx-get=@{/browse(folder=${c.folder().isPresent() ? c.folder().get().fullName() : ''},asAgent=${asAgent})}"
+                           th:text="${c.label()}">Jenkins</a>
+                    </li>
+                </ol>
+            </nav>
+            <div class="ms-auto d-flex gap-3 align-items-center small">
+                <a th:if="${links.available()}" th:href="${links.folder(browse.folder())}" target="_blank"
+                   rel="noopener noreferrer">Open in Jenkins</a>
+                <a id="view-as-agent" th:with="f=${browse.folder().isPresent() ? browse.folder().get().fullName() : ''}"
+                   th:href="@{/(folder=${f},asAgent=${!asAgent})}" th:attr="hx-get=@{/browse(folder=${f},asAgent=${!asAgent})}"
+                   th:text="${asAgent} ? 'Stop viewing as agent' : 'View as agent'">View as agent</a>
+            </div>
+        </div>
+
+        <div th:if="${browse.notice() != null}" class="alert alert-info small py-2" th:text="${browse.notice()}">Notice.</div>
+        <div th:if="${browse.storeNotice() != null}" class="alert alert-warning small py-2" th:text="${browse.storeNotice()}">Store.</div>
+        <div th:if="${asAgent}" class="alert alert-secondary small py-2" id="as-agent-note">Viewing as agent: only the
+            jobs and folders the agent can see under the current allowlist are listed. The badges show its rights.</div>
+        <div th:if="${browse.folderHidden()}" class="alert alert-secondary small py-2">This folder is hidden by the Job
+            display settings; it is shown because you opened it. <a th:href="@{/settings/display}">Job display</a></div>
+        <div th:if="${browse.folderHiddenFromAgent()}" class="alert alert-secondary small py-2">The agent cannot see this
+            folder.</div>
+
+        <p th:if="${browse.rows().isEmpty()}" class="text-muted">No items to show in this folder.</p>
+        <table class="table table-sm align-middle" th:unless="${browse.rows().isEmpty()}" id="job-table">
+            <thead><tr><th>Name</th><th>Last build</th><th>Agent</th><th></th></tr></thead>
+            <tbody>
+            <tr th:each="row : ${browse.rows()}">
+                <td class="text-break-all">
+                    <th:block th:if="${row.container()}">
+                        <a th:href="@{/(folder=${row.item().fullName().fullName()},asAgent=${asAgent})}"
+                           th:attr="hx-get=@{/browse(folder=${row.item().fullName().fullName()},asAgent=${asAgent})}"
+                           class="fw-semibold" th:text="${row.item().name()}">folder</a>
+                        <span class="small text-muted"
+                              th:text="${row.item().kind().name() == 'MULTIBRANCH'} ? 'multibranch' : 'folder'">folder</span>
+                    </th:block>
+                    <th:block th:unless="${row.container()}">
+                        <span th:text="${row.item().name()}">job</span>
+                        <span class="badge text-bg-warning" th:if="${row.ability().kind().name() == 'DISABLED_WARN'}"
+                              th:title="${row.ability().reason()}">disabled</span>
+                        <div class="small text-muted" th:if="${row.ability().shownDisabled()}"
+                             th:text="${row.ability().reason()}">Can't run from the gateway.</div>
+                    </th:block>
+                </td>
+                <td class="small">
+                    <th:block th:if="${row.item().lastBuild() != null}" th:with="b=${row.item().lastBuild()}">
+                        <span th:text="${'#' + b.number()}">#1</span>
+                        <span th:if="${b.building()}" class="text-primary">running</span>
+                        <span th:unless="${b.building()}" th:text="${b.result() == null ? '' : b.result()}"
+                              th:classappend="${b.result() == 'SUCCESS'} ? 'text-success' : (${b.result() == 'FAILURE'} ? 'text-danger' : '')">SUCCESS</span>
+                        <span th:if="${b.startedAt() != null}" class="text-muted" th:text="${fmt.time(b.startedAt())}">time</span>
+                    </th:block>
+                </td>
+                <td><span th:if="${row.badge() != null}" class="badge agent-badge"
+                          th:classappend="${row.badge().readable()} ? 'text-bg-info' : 'text-bg-light'"
+                          th:title="${'Rule: ' + row.badge().tooltip()}" th:text="${row.badge().text()}">R</span></td>
+                <td class="text-end text-nowrap"
+                    th:with="f=${browse.folder().isPresent() ? browse.folder().get().fullName() : ''}">
+                    <th:block th:if="${row.ability().launchable()}">
+                        <a class="btn btn-outline-primary btn-sm py-0 launch-run"
+                           th:href="@{/launch(job=${row.item().fullName().fullName()})}"
+                           th:title="${row.ability().reason()}">Run</a>
+                        <form method="post" th:action="@{/cart/add}" hx-post="/cart/add" hx-target="#cart-dock" class="d-inline">
+                            <input type="hidden" name="job" th:value="${row.item().fullName().fullName()}">
+                            <input type="hidden" name="folder" th:value="${f}">
+                            <input type="hidden" name="asAgent" th:value="${asAgent}">
+                            <span th:title="${cart != null and cart.full()} ? ${'A batch can have at most ' + cart.max() + ' runs (Runs in one batch on Settings → Limits and password).'} : ${row.ability().reason()}">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm py-0 cart-add"
+                                        th:disabled="${cart != null and cart.full()}">Add to batch</button></span>
+                        </form>
+                    </th:block>
+                    <span th:if="${row.ability().shownDisabled()}" th:title="${row.ability().reason()}"
+                          class="launch-blocked" tabindex="0">
+                        <button type="button" class="btn btn-outline-primary btn-sm py-0" disabled>Run</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0" disabled>Add to batch</button>
+                    </span>
+                    <a th:if="${links.available()}" th:href="${links.job(row.item().fullName())}"
+                       target="_blank" rel="noopener noreferrer" class="small ms-1">Open in Jenkins</a></td>
+            </tr>
+            </tbody>
+        </table>
+        <p class="small text-muted mb-1" th:if="${browse.truncated()}">Jenkins listed the maximum of 2000 items for this
+            folder; more may exist. Use the search.</p>
+        <p class="small text-muted mb-1" th:if="${browse.hiddenByDisplay() > 0}">
+            <span th:text="${browse.hiddenByDisplay()}">2</span> item(s) hidden by the
+            <a th:href="@{/settings/display}">Job display</a> settings.</p>
+        <p class="small text-muted mb-1" th:if="${browse.hiddenFromAgent() > 0}">
+            <span th:text="${browse.hiddenFromAgent()}">2</span> item(s) not visible to the agent.</p>
+        <p class="small text-muted mb-0">Agent badges: R read, T trigger, S stop, &mdash; no access. They follow the
+            <a th:href="@{/agent/access}">Job access</a> rules; hover a badge to see the deciding rule.</p>
+    </th:block>
+</div>
+</body>
+</html>

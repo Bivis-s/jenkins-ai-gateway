@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Jenkins connection')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Settings</h1>
+    <ul th:replace="~{fragments/layout :: settingsTabs('jenkins')}"></ul>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <form method="post" th:action="@{/settings/jenkins}" class="card mb-4" autocomplete="off" id="jenkins-settings">
+        <div class="card-header fw-semibold">Settings</div>
+        <div class="card-body">
+            <div class="mb-3">
+                <label for="url" class="form-label">Jenkins URL</label>
+                <input type="url" id="url" name="url" class="form-control" required placeholder="https://jenkins.example.com/"
+                       th:value="${form.url()}" th:classappend="${error != null and error.is('url')} ? 'is-invalid'">
+                <div class="form-text">Base URL including the context path, e.g. <code>https://ci.example.com/jenkins/</code>.
+                    Changing the scheme, host or port requires entering the API token again: the stored token is never
+                    sent to a different address.</div>
+            </div>
+            <div class="mb-3">
+                <label for="username" class="form-label">User name</label>
+                <input type="text" id="username" name="username" class="form-control" required autocomplete="off"
+                       th:value="${form.username()}" th:classappend="${error != null and error.is('username')} ? 'is-invalid'">
+                <div class="form-text" id="connection-change-hint">Saving another URL or user name ends the waiting
+                    runs of every batch with a delay between runs; runs already sent are not affected.<th:block
+                        th:if="${delayedSending != null}"
+                        th:text="${' ' + (delayedSending == 1 ? '1 batch with a delay is' : delayedSending + ' batches with a delay are') + ' sending now.'}"> 2 batches with a delay are sending now.</th:block></div>
+            </div>
+            <div class="mb-3">
+                <label for="apiToken" class="form-label">API token</label>
+                <input type="password" id="apiToken" name="apiToken" class="form-control" autocomplete="new-password"
+                       value="" th:classappend="${error != null and error.is('token')} ? 'is-invalid'">
+                <div class="form-text">
+                    <span th:if="${jenkins.tokenSet()}">A token is set (updated
+                        <span th:text="${fmt.time(jenkins.tokenUpdatedAt())}">date</span>). Leave empty to keep it.</span>
+                    <span th:unless="${jenkins.tokenSet()}">No token set yet.</span>
+                    The token is write-only: it is never shown again.
+                    <span id="token-kind-hint">Store a Jenkins API token (20+ characters), never the account password.</span>
+                </div>
+            </div>
+            <div class="mb-3">
+                <label for="caPem" class="form-label">Custom CA certificate(s), PEM (optional)</label>
+                <textarea id="caPem" name="caPem" class="form-control mono" rows="5"
+                          placeholder="-----BEGIN CERTIFICATE-----"
+                          th:text="${form.caPem()}" th:classappend="${error != null and error.is('caPem')} ? 'is-invalid'"></textarea>
+                <div class="form-text">Only needed if Jenkins uses an internal CA. Certificates only, never a private
+                    key. The certificate and host name are always verified.</div>
+            </div>
+            <div class="form-check mb-1">
+                <input class="form-check-input" type="checkbox" id="allowPlainHttp" name="allowPlainHttp" value="true"
+                       th:checked="${form.allowPlainHttp()}">
+                <label class="form-check-label" for="allowPlainHttp">Allow plain <code>http://</code></label>
+            </div>
+            <div id="plain-http-hint" class="text-danger small mb-1" hidden>The URL starts with <code>http://</code>:
+                tick "Allow plain http://" or use <code>https://</code>, otherwise the test and the save are refused.</div>
+            <div class="alert alert-warning small py-2">With plain HTTP the Jenkins API token travels in cleartext
+                to Jenkins on every request. Use it only for a local or test Jenkins.</div>
+            <div th:replace="~{fragments/layout :: confirm(${revision}, 'jenkins')}"></div>
+            <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+                <button type="submit" class="btn btn-outline-primary" th:formaction="@{/settings/jenkins/test} + '#connection-test'" formnovalidate
+                        data-mp-skip hx-post="/settings/jenkins/test" hx-target="#connection-status" hx-select="#connection-status"
+                        hx-swap="outerHTML show:#connection-test:bottom">Test connection</button>
+                <button type="submit" class="btn btn-primary">Save</button>
+            </div>
+            <div class="form-text">"Test connection" checks the values in this form without saving them (no master
+                password needed). "Save" runs the same test first and saves only if it succeeds. With an empty token
+                field the stored token is used, but only for the saved address and CA certificate.</div>
+        </div>
+    </form>
+
+    <section class="card mb-4" id="connection-test">
+        <div class="card-header fw-semibold">Connection test</div>
+        <div class="card-body" id="connection-status" aria-live="polite">
+            <div th:if="${testNotice}" class="alert alert-success py-2" role="status" th:text="${testNotice}">OK</div>
+            <div th:if="${testError}" class="alert alert-danger py-2" role="alert" th:text="${testError}">Failed</div>
+            <th:block th:with="check=${jenkins.lastCheck()}">
+                <p class="mb-0" th:if="${check == null}">No connection test recorded for the saved settings.</p>
+                <p class="mb-0" th:if="${check != null}">
+                    Last test of the saved settings <span th:text="${fmt.time(check.checkedAt())}">time</span>:
+                    <span th:if="${check.ok()}" class="badge text-bg-success">OK</span>
+                    <span th:unless="${check.ok()}" class="badge text-bg-danger">Failed</span>
+                    <span th:text="${check.message()}">message</span>
+                </p>
+            </th:block>
+        </div>
+    </section>
+
+    <form method="post" th:action="@{/settings/jenkins/browser-url}" class="card mb-4" autocomplete="off" id="browser-url-form"
+          th:if="${jenkins.configured()}">
+        <div class="card-header fw-semibold">Browser URL (optional)</div>
+        <div class="card-body">
+            <div class="mb-3">
+                <label for="browserUrl" class="form-label">Jenkins address for links</label>
+                <input type="url" id="browserUrl" name="browserUrl" class="form-control" placeholder="https://jenkins.example.com/"
+                       th:value="${browserUrlValue}"
+                       th:classappend="${error != null and errorForm == 'browser-url' and error.is('browserUrl')} ? 'is-invalid'">
+                <div class="invalid-feedback" th:if="${error != null and errorForm == 'browser-url' and error.is('browserUrl')}"
+                     th:text="${error.message()}">Invalid.</div>
+                <div class="form-text">Set it when your browser reaches Jenkins under a different address than the
+                    gateway does (for example, the gateway uses <code>host.docker.internal</code>). It is used only to
+                    build the "Open in Jenkins" links in this UI; the gateway never sends a request to it, and the API
+                    token is never used with it. Leave empty to use the Jenkins URL above.
+                    <span th:if="${browserUrl == null}">Currently: links use the Jenkins URL.</span></div>
+            </div>
+            <div th:replace="~{fragments/layout :: confirm(${revision}, 'browser-url')}"></div>
+            <button type="submit" class="btn btn-primary mt-3">Save browser URL</button>
+        </div>
+    </form>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

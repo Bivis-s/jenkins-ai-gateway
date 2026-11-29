@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Agent tokens')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Agent tokens</h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+    <p class="text-muted">The agent sends its token as <code>Authorization: Bearer $<span th:text="${tokenEnv}">JENKINS_GATEWAY_TOKEN</span></code>.
+        A token grants only the agent API; it can never open this admin UI or change the policy. Only a digest is
+        stored; the token itself is shown once, when it is created.</p>
+
+    <div class="table-responsive mb-4">
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Name</th><th>Created</th><th>Expires</th><th>Last used</th><th>Status</th><th>Revoke</th></tr></thead>
+            <tbody>
+            <tr th:if="${tokens.isEmpty()}"><td colspan="6" class="text-muted">No agent tokens.</td></tr>
+            <tr th:each="t : ${tokens}">
+                <td class="text-break-all" th:text="${t.name()}">claude</td>
+                <td th:text="${fmt.time(t.createdAt())}">time</td>
+                <td th:text="${t.expiresAt() == null} ? 'never' : ${fmt.time(t.expiresAt())}">never</td>
+                <td th:text="${t.lastUsedAt() == null} ? 'never' : ${fmt.time(t.lastUsedAt())}">never</td>
+                <td>
+                    <span th:if="${t.expired()}" class="badge text-bg-secondary">expired</span>
+                    <span th:unless="${t.expired()}" class="badge text-bg-success">active</span>
+                </td>
+                <td>
+                    <form method="post" th:action="@{/agent/tokens/revoke}" class="d-flex flex-wrap gap-1 align-items-end"
+                          autocomplete="off" data-confirm="Revoke this token? The agent using it loses access immediately.">
+                        <input type="hidden" name="tokenId" th:value="${t.id()}">
+                        <div th:replace="~{fragments/layout :: confirm(${revision}, 'revoke:' + ${t.id()})}"></div>
+                        <button type="submit" class="btn btn-outline-danger btn-sm">Revoke</button>
+                    </form>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <form method="post" th:action="@{/agent/tokens/create}" class="card mb-4" autocomplete="off">
+        <div class="card-header fw-semibold">Create a token</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label for="name" class="form-label">Name</label>
+                    <input type="text" id="name" name="name" class="form-control" required maxlength="64" autocomplete="off"
+                           placeholder="claude-laptop" th:value="${name}"
+                           th:classappend="${error != null and error.is('name')} ? 'is-invalid'">
+                    <div class="form-text">Shown in the journal as the source of the agent's calls.</div>
+                </div>
+                <div class="col-md-6">
+                    <label for="expiresOn" class="form-label">Valid through (optional, UTC date)</label>
+                    <input type="date" id="expiresOn" name="expiresOn" class="form-control" th:value="${expiresOn}"
+                           th:classappend="${error != null and error.is('expiresAt')} ? 'is-invalid'">
+                    <div class="form-text">Empty: no expiry.</div>
+                </div>
+            </div>
+            <div class="form-check mt-3">
+                <input class="form-check-input" type="checkbox" id="dockerConfirmed" name="dockerConfirmed" value="true"
+                       required th:classappend="${error != null and error.is('dockerConfirmed')} ? 'is-invalid'">
+                <label class="form-check-label fw-semibold" for="dockerConfirmed">I confirm that the agent that will
+                    use this token has no access to Docker: I asked it to run <code>docker ps</code>, and it neither
+                    listed containers nor asked to run outside the sandbox.</label>
+                <div class="form-text">Required for every token, also after a change of the agent's settings. With
+                    Docker access the agent can read the Jenkins token and capture the master password; what counts as
+                    access is listed in the README and in <code>docs/agent-isolation.md</code>.</div>
+                <details class="small mt-2">
+                    <summary>Prompt for the agent to check its Docker access</summary>
+                    <div class="mt-2" th:insert="~{fragments/layout :: dockerCheckPrompt}"></div>
+                </details>
+            </div>
+            <div th:replace="~{fragments/layout :: confirm(${revision}, 'create')}"></div>
+            <button type="submit" class="btn btn-primary mt-3">Create token</button>
+        </div>
+    </form>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

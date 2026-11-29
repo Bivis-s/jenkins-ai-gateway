@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Templates')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Templates</h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <p class="small text-muted">A template is a named list of jobs without parameter values. <b>Launch</b> opens the
+        launch form with the current Jenkins defaults (or the values of the template's last launch). Templates cannot
+        be edited: <b>Clone</b> one to change it. Save a new template from the batch (cart) or from a batch page.</p>
+
+    <form method="get" th:action="@{/templates}" class="row g-2 align-items-end mb-3" id="templates-filter">
+        <div class="col-sm-6 col-lg-4">
+            <label for="t-q" class="form-label small mb-1">Name contains</label>
+            <input type="text" id="t-q" name="q" class="form-control form-control-sm" th:value="${q}" maxlength="200"
+                   autocomplete="off">
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary btn-sm">Search</button>
+            <a class="btn btn-link btn-sm" th:href="@{/templates}">Reset</a>
+        </div>
+    </form>
+
+    <div th:if="${storeError != null}" class="alert alert-danger" role="alert" th:text="${storeError}">Unavailable.</div>
+
+    <div class="table-responsive">
+        <table class="table table-sm align-middle small" id="templates">
+            <thead><tr><th>Name</th><th>Jobs</th><th>Last launch</th><th>Agent</th><th></th></tr></thead>
+            <tbody>
+            <tr th:if="${rows.isEmpty() and damagedRows.isEmpty()}"><td colspan="5" class="text-muted">No templates.</td></tr>
+            <tr th:each="d : ${damagedRows}" th:id="${'template-' + d.id()}" class="template-damaged">
+                <td class="text-break-all">
+                    <span class="fw-semibold" th:text="${d.name()}">Release</span>
+                    <span class="badge text-bg-danger">damaged</span>
+                    <div class="text-muted" th:text="${'created ' + fmt.time(d.created())}">created</div>
+                </td>
+                <td colspan="3">
+                    <div class="alert alert-danger small mb-0 py-1" role="alert" th:id="${'template-damaged-' + d.id()}">
+                        This template failed the integrity check, so it cannot be verified: it was changed in
+                        <span class="mono">batches.db</span> outside the gateway. Its name and jobs may be forged, so they are not used: it cannot be
+                        launched, filled, cloned or used to grant access, and the agent cannot see it. Delete it and
+                        save the template again.</div>
+                    <span class="badge text-bg-danger">Stored data damaged: hidden from agent</span>
+                </td>
+                <td class="text-nowrap">
+                    <form method="post" th:action="@{/templates/{id}/delete(id=${d.id()})}" class="d-inline"
+                          th:attr="data-confirm=${'Delete the damaged template ' + d.name() + '?'}">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            <tr th:each="o : ${rows}" th:with="t=${o.template()}" th:id="${'template-' + t.id()}">
+                <td class="text-break-all">
+                    <span class="fw-semibold" th:text="${t.name()}">Release</span>
+                    <div th:if="${t.description() != null}" class="text-muted pre-wrap" th:text="${t.description()}">Description</div>
+                    <div th:if="${t.clonedFromName() != null}" class="text-muted"
+                         th:text="${'cloned from ' + t.clonedFromName()}">cloned from Release</div>
+                    <div class="text-muted" th:text="${'created ' + fmt.time(t.created())}">created</div>
+                </td>
+                <td>
+                    <details>
+                        <summary th:text="${t.jobs().size() + (t.jobs().size() == 1 ? ' job' : ' jobs')}">3 jobs</summary>
+                        <ol class="mb-1 ps-3">
+                            <li th:each="j : ${t.jobs()}" class="mono text-break-all" th:text="${j.fullName()}">team/app</li>
+                        </ol>
+                    </details>
+                    <p th:if="${o.tooManyJobs() != null}" class="text-warning-emphasis mb-1" th:text="${o.tooManyJobs()}">Too many jobs.</p>
+                    <th:block th:with="tid=${t.id()}">
+                        <th:block th:if="${checkedId != null and checkedId == t.id() and check != null}">
+                            <div th:replace="~{fragments/template-check :: check}"></div>
+                        </th:block>
+                        <div th:unless="${checkedId != null and checkedId == t.id() and check != null}"
+                             th:id="${'check-' + t.id()}" class="small"
+                             th:attr="hx-get=@{/templates/{id}/check(id=${t.id()})}" hx-trigger="load" hx-swap="outerHTML">
+                            <a th:href="@{/templates(q=${q},check=${t.id()})}">Check the jobs in Jenkins</a></div>
+                    </th:block>
+                </td>
+                <td class="text-nowrap">
+                    <th:block th:if="${o.lastLaunch().isPresent()}" th:with="b=${o.lastLaunch().get()}">
+                        <a th:href="@{/batches/{n}(n=${b.number()})}" th:text="${'#' + b.number()}">#57</a>
+                        <span class="badge" th:classappend="${badges.batch(b.status())}" th:text="${b.status()}">SUCCESS</span>
+                        <div class="text-muted" th:text="${fmt.time(b.started())}">time</div>
+                    </th:block>
+                    <span th:unless="${o.lastLaunch().isPresent()}" class="text-muted">never launched</span>
+                </td>
+                <td class="agent-plaques">
+                    <span th:if="${o.hiddenJobs().isEmpty()}" class="badge text-bg-light border">Visible to agent</span>
+                    <span th:unless="${o.hiddenJobs().isEmpty()}" class="badge text-bg-light border text-wrap text-start">Hidden from agent:
+                        <th:block th:each="h, it : ${o.hiddenJobs()}"><span class="mono text-break-all" th:text="${h.job().fullName()}">billing/legacy</span>
+                            <span th:text="${'(' + h.reason() + ')'}">(no read)</span><th:block th:unless="${it.last}">, </th:block></th:block></span>
+                    <br>
+                    <span th:if="${o.agentCanLaunch()}" class="badge text-bg-light border">Agent can launch</span>
+                    <span th:unless="${o.noTrigger().isEmpty()}" class="badge text-bg-light border text-wrap text-start">Agent can't launch: no trigger on
+                        <th:block th:each="j, it : ${o.noTrigger()}"><span class="mono text-break-all" th:text="${j.fullName()}">x</span><th:block
+                                th:unless="${it.last}">, </th:block></th:block></span>
+                    <span th:if="${o.operationDisabled()}" class="badge text-bg-light border text-wrap text-start">Agent can't
+                        launch: <a th:href="@{/agent/operations} + '#op-batches.create'">batches.create is disabled</a></span>
+                    <a th:unless="${o.noTrigger().isEmpty()}" class="d-block" th:href="@{/agent/access/grant(template=${t.id()})}">Grant access…</a>
+                </td>
+                <td class="text-nowrap">
+                    <a class="btn btn-sm btn-primary" th:href="@{/launch(template=${t.id()})}">Launch</a>
+                    <a class="btn btn-sm btn-outline-secondary" th:href="@{/templates/new(clone=${t.id()})}">Clone</a>
+                    <form method="post" th:action="@{/templates/{id}/delete(id=${t.id()})}" class="d-inline"
+                          th:attr="data-confirm=${'Delete template ' + t.name() + '? Batches launched from it keep its name.'}">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+    <p class="small text-muted" th:text="${rows.size() + (rows.size() == 1 ? ' template' : ' templates') + ' shown' + (damagedRows.isEmpty() ? '' : ' (and ' + damagedRows.size() + ' damaged)') + ' · at most ' + maxTemplates + ' can be kept'}">3 templates</p>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

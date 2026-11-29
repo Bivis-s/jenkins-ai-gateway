@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Launch')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3" th:if="${rerun == null and draft == null and template == null}">Launch</h1>
+    <h1 class="h3 mb-3" th:if="${template != null}">Launch template <span class="text-break-all"
+            th:text="${template.name()}">Release</span></h1>
+    <h1 class="h3 mb-3" th:if="${rerun != null}">Rerun of <a th:href="@{/batches/{n}(n=${rerun.source()})}"
+            th:text="${'#' + rerun.source()}">#41</a> <span class="small text-muted" th:text="${'(' + rerun.kind() + ')'}">(all)</span></h1>
+    <h1 class="h3 mb-3" th:if="${draft != null}">Launch draft <a th:href="@{/batches/{n}(n=${draft.number()})}"
+            th:text="${'#' + draft.number()}">#42</a></h1>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <div th:if="${formError != null}" class="alert alert-warning" role="alert" id="launch-error">
+        <span><th:block th:replace="~{fragments/layout :: message(${formError})}">Could not prepare the form.</th:block></span>
+        <a th:href="@{/}">Back to the jobs</a>
+    </div>
+
+    <!--/* A launch refused for its confirmation: the posted values are sent again unchanged (Jenkins is read only
+         after the confirmation). To change them, the browser's Back button returns to the form. */-->
+    <form th:if="${resubmit != null}" method="post" th:action="@{/launch}" id="launch-confirm">
+        <p class="small mb-1">Your values were kept. Enter the master password to launch them, or go back in the
+            browser to change them.</p>
+        <input type="hidden" th:each="p : ${resubmit}" th:name="${p.name()}" th:value="${p.value()}">
+        <div th:replace="~{fragments/layout :: launchConfirm('launch')}"></div>
+        <div th:if="${error != null and error.is('masterPassword')}" class="invalid-feedback d-block"
+             th:text="${error.message()}">Enter the master password.</div>
+        <div class="mt-3">
+            <button type="submit" class="btn btn-primary">Launch</button>
+            <a class="btn btn-link" th:href="@{/}">Cancel</a>
+        </div>
+    </form>
+
+    <th:block th:if="${prepared != null}">
+        <div th:if="${rerun != null and rerun.summary() != null}" class="alert alert-warning small" id="drift-summary">
+            <p class="fw-semibold mb-1" th:text="${rerun.summary()}">3 changes in Jenkins since batch #41</p>
+            <ul class="mb-0">
+                <li th:each="c : ${rerun.changes()}" th:classappend="${c.css()}">
+                    <span class="mono text-break-all" th:text="${c.job()}">team/app</span> ·
+                    <a th:if="${c.anchor() != null}" th:href="${'#' + c.anchor()}" class="text-break-all"
+                       th:text="${c.caption()}">TARGET: New parameter</a>
+                    <span th:if="${c.anchor() == null}" class="text-break-all" th:text="${c.caption()}">Removed</span>
+                </li>
+            </ul>
+        </div>
+        <p th:if="${rerun != null and rerun.summary() == null}" class="small text-muted" id="drift-summary">Nothing
+            changed in Jenkins since the source batch ran.</p>
+        <p th:if="${rerun != null and rerun.sourceRunning()}" class="small text-warning-emphasis" id="rerun-running">
+            Batch #<span th:text="${rerun.source()}">41</span> is still running and goes on; the rerun starts additional
+            builds. Jenkins may merge a run with an identical one that still waits in its queue; stopping either batch
+            then cancels it for both.</p>
+        <p th:if="${rerun != null and rerun.removed() > 0}" class="small" id="rerun-removed">
+            <span th:text="${rerun.removed() + (rerun.removed() == 1 ? ' run removed' : ' runs removed')}">1 run removed</span>
+            · <a th:href="@{${rerun.resetLink()}}">Bring them back</a></p>
+        <div th:if="${draft != null}" class="alert small" id="draft-problems"
+             th:classappend="${draft.problems().isEmpty()} ? 'alert-secondary' : 'alert-warning'">
+            <p class="mb-1">Saved by <span class="text-break-all"
+                    th:text="${draft.source().startsWith('agent:') ? 'Agent: ' + draft.source().substring(6) : 'UI'}">Agent</span>
+                with the values below. Launching it turns the draft into this batch.</p>
+            <th:block th:unless="${draft.problems().isEmpty()}">
+                <p class="fw-semibold mb-1">These stored values do not fit the jobs in Jenkins any more; fix them before launching:</p>
+                <ul class="mb-0"><li th:each="p : ${draft.problems()}" class="text-break-all" th:text="${p}">problem</li></ul>
+            </th:block>
+        </div>
+        <th:block th:if="${template != null}">
+            <p th:if="${template.fillLink() != null}" class="small" id="fill-last">
+                <a th:href="@{${template.fillLink()}}" th:text="${template.fillLabel()}">Fill from last launch (#57)</a>
+                · values of that batch, checked against the jobs in Jenkins now</p>
+            <p th:if="${template.fillError() != null}" class="small text-warning-emphasis" id="fill-error"
+               th:text="${'Not filled: ' + template.fillError()}">Not filled.</p>
+            <div th:if="${template.filledFrom() != null}" class="alert small" id="fill-summary"
+                 th:classappend="${template.fillSummary() == null} ? 'alert-secondary' : 'alert-warning'">
+                <p class="mb-1">Filled with the values of
+                    <a th:href="@{/batches/{n}(n=${template.filledFrom()})}" th:text="${'batch #' + template.filledFrom()}">batch #57</a>.
+                    <th:block th:if="${template.fillSummary() == null}">Nothing changed in Jenkins since it ran.</th:block>
+                    <a th:href="@{/launch(template=${template.id()})}">Use the Jenkins defaults instead</a></p>
+                <th:block th:if="${template.fillSummary() != null}">
+                    <p class="fw-semibold mb-1" th:text="${template.fillSummary()}">3 changes in Jenkins since batch #57</p>
+                    <ul class="mb-0">
+                        <li th:each="c : ${template.changes()}" th:classappend="${c.css()}">
+                            <span class="mono text-break-all" th:text="${c.job()}">team/app</span> ·
+                            <a th:if="${c.anchor() != null}" th:href="${'#' + c.anchor()}" class="text-break-all"
+                               th:text="${c.caption()}">TARGET: New parameter</a>
+                            <span th:if="${c.anchor() == null}" class="text-break-all" th:text="${c.caption()}">Removed</span>
+                        </li>
+                    </ul>
+                </th:block>
+            </div>
+        </th:block>
+        <p class="fw-semibold mb-1" id="launch-summary" th:text="${prepared.summary()}">5 runs · 1 will be skipped</p>
+        <p th:if="${prepared.hiddenText() != null}" class="small text-muted mb-1" id="hidden-from-agent"
+           th:text="${prepared.hiddenText()}">Hidden from agent: 2 of 5 jobs</p>
+        <ul class="list-unstyled small mb-3" id="launch-warnings">
+            <li th:each="w : ${identical}" class="text-warning-emphasis" th:text="${w}">2 identical runs</li>
+            <li th:each="r : ${prepared.runs()}" th:if="${r.warning() != null}" class="text-warning-emphasis text-break-all"
+                th:text="${'Run ' + r.position() + ' · ' + r.job().fullName() + ': ' + r.warning()}">Run 2: warning</li>
+        </ul>
+
+        <form method="post" th:action="@{/launch}" id="launch-form">
+            <input type="hidden" name="source" th:value="${source}">
+            <input type="hidden" name="formKey" th:value="${prepared.formKey()}">
+            <input type="hidden" name="run" th:each="r : ${prepared.runs()}" th:value="${r.job().fullName()}">
+            <th:block th:if="${rerun != null}">
+                <input type="hidden" name="rerunOf" th:value="${rerun.source()}">
+                <input type="hidden" name="rerunKind" th:value="${rerun.kind()}">
+                <input type="hidden" name="rerunRun" th:each="p : ${rerun.sourcePositions()}" th:value="${p}">
+            </th:block>
+            <input th:if="${draft != null}" type="hidden" name="draft" th:value="${draft.number()}">
+            <input th:if="${template != null}" type="hidden" name="template" th:value="${template.id()}">
+
+            <div class="mb-3 col-lg-6">
+                <label for="batch-name" class="form-label small mb-1">Batch name</label>
+                <input type="text" id="batch-name" name="name" class="form-control form-control-sm" maxlength="120"
+                       th:value="${name}" autocomplete="off"
+                       th:placeholder="${template != null ? 'Default: the template name and the time'
+                                        : 'Default: the first job, the number of other runs and the time'}">
+            </div>
+
+            <div th:replace="~{fragments/launch-delay :: delayControl}"></div>
+
+            <table class="table table-sm align-middle small" id="launch-runs">
+                <thead><tr><th>Run</th><th>Job</th><th></th><th th:if="${rerun != null}">Source run</th>
+                    <th th:if="${rerun != null and !rerun.removeLinks().isEmpty()}"></th></tr></thead>
+                <tbody>
+                <tr th:each="r, it : ${prepared.runs()}">
+                    <td th:text="${r.position()}">1</td>
+                    <td class="mono text-break-all" th:text="${r.job().fullName()}">team/app</td>
+                    <td class="text-warning-emphasis" th:text="${r.warning()}"></td>
+                    <td th:if="${rerun != null}" th:text="${'#' + rerun.source() + ' · run ' + rerun.sourcePositions()[it.index]}">#41 · run 1</td>
+                    <td th:if="${rerun != null and !rerun.removeLinks().isEmpty()}">
+                        <a class="small" th:href="@{${rerun.removeLinks()[r.position()]}}">Remove</a></td>
+                </tr>
+                </tbody>
+            </table>
+
+            <section th:unless="${prepared.form().shared().isEmpty()}" class="mb-3" id="shared-parameters">
+                <h2 class="h5">Shared parameters</h2>
+                <th:block th:each="f : ${prepared.form().shared()}">
+                    <div th:replace="~{fragments/launch-field :: field(${fields[f.id()]}, true)}"></div>
+                </th:block>
+            </section>
+
+            <h2 th:unless="${prepared.form().sections().isEmpty()}" class="h5"
+                id="job-parameters">Parameters of each job</h2>
+            <section th:each="s : ${prepared.form().sections()}" class="card mb-3 launch-section">
+                <div class="card-body">
+                    <h2 class="h6 mb-2"><span class="mono text-break-all" th:text="${s.job().fullName()}">team/app</span>
+                        <span class="text-muted" th:text="${s.times()}">×2</span></h2>
+                    <p th:if="${s.fields().isEmpty() and !removedParams.containsKey(s.job().fullName())}"
+                       class="small text-muted mb-0">No parameters of its own.</p>
+                    <th:block th:each="f : ${s.fields()}">
+                        <div th:replace="~{fragments/launch-field :: field(${fields[f.id()]}, false)}"></div>
+                    </th:block>
+                    <!--/* Removed in Jenkins (decision H11): struck through, no form control, so it is never sent. */-->
+                    <div th:each="rp : ${removedParams.getOrDefault(s.job().fullName(), {})}"
+                         class="mb-3 launch-field drift-field removed-field" th:id="${rp.id()}">
+                        <div><del class="mono fw-semibold text-break-all" th:text="${rp.name()}">OLD</del></div>
+                        <ul class="list-unstyled small mb-1 drift-marks">
+                            <li class="drift-removed" th:text="${rp.caption()}">Removed in Jenkins (was: x)</li>
+                        </ul>
+                        <div class="form-control form-control-sm removed-value"><del class="text-break-all pre-wrap"
+                                th:text="${rp.oldValue() == null ? '' : rp.oldValue()}">x</del></div>
+                        <div class="small text-muted">Not sent: the job no longer has this parameter.</div>
+                    </div>
+                </div>
+            </section>
+
+            <p th:unless="${overridesShown}" class="small text-muted">This form has too many parameters for per-run
+                values; every run gets the values above.</p>
+
+            <th:block th:if="${windowMinutes == null}">
+                <div th:replace="~{fragments/layout :: launchConfirm('launch')}"></div>
+            </th:block>
+            <p th:if="${windowMinutes != null}" class="small text-muted mb-1" id="launch-window-note"
+               th:text="${'Launches confirmed · ' + windowMinutes + ' min left: no password needed.'}">Launches confirmed.</p>
+
+            <div class="mt-3">
+                <button type="submit" class="btn btn-primary">Launch</button>
+                <a class="btn btn-link" th:if="${rerun == null and draft == null and template == null}" th:href="@{/}">Cancel</a>
+                <a class="btn btn-link" th:if="${template != null}" th:href="@{/templates}">Cancel</a>
+                <a class="btn btn-link" th:if="${rerun != null}" th:href="@{/batches/{n}(n=${rerun.source()})}">Cancel</a>
+                <a class="btn btn-link" th:if="${draft != null}" th:href="@{/batches/{n}(n=${draft.number()})}">Cancel</a>
+            </div>
+        </form>
+    </th:block>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

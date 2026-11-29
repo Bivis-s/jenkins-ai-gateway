@@ -1,0 +1,91 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.1.2'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'io.jgw'
+version = '1.0.0'
+description = 'Jenkins AI Gateway: a personal, local app for one Jenkins - a restricted HTTP API for a coding agent and a web UI to launch jobs together'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+// All versions are pinned explicitly. Versions not listed here come from the
+// Spring Boot 4.1.2 BOM (spring-boot-dependencies), which is itself pinned by the plugin version.
+ext {
+    bouncyCastleVersion = '1.87'
+    sqliteJdbcVersion = '3.54.1.0'
+    bootstrapWebjarVersion = '5.3.9'
+    htmxWebjarVersion = '2.0.11'
+    webjarsLocatorLiteVersion = '1.1.5'
+    archunitVersion = '1.5.1'
+}
+
+dependencies {
+    // Web (Spring MVC on embedded Tomcat; brings Jackson 3 = tools.jackson.*)
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-thymeleaf'
+
+    // UI assets served locally from webjars (no CDN, no Node build)
+    implementation "org.webjars.npm:bootstrap:${bootstrapWebjarVersion}"
+    implementation "org.webjars.npm:htmx.org:${htmxWebjarVersion}"
+    implementation "org.webjars:webjars-locator-lite:${webjarsLocatorLiteVersion}"
+
+    // Crypto (Argon2id) and journal storage (plain JDBC, no connection pool / Spring JDBC)
+    implementation "org.bouncycastle:bcprov-jdk18on:${bouncyCastleVersion}"
+    implementation "org.xerial:sqlite-jdbc:${sqliteJdbcVersion}"
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
+    testImplementation "com.tngtech.archunit:archunit-junit5:${archunitVersion}"
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs.addAll(['-Xlint:all,-processing,-serial', '-parameters'])
+}
+
+tasks.withType(Test).configureEach {
+    // sqlite-jdbc loads a native library (JDK 25 restricted-method warning otherwise)
+    jvmArgs '--enable-native-access=ALL-UNNAMED', '-XX:+EnableDynamicAgentLoading'
+}
+
+tasks.named('test', Test) {
+    description = 'Runs unit tests (everything except tag "integration").'
+    useJUnitPlatform {
+        excludeTags 'integration'
+    }
+}
+
+tasks.register('integrationTest', Test) {
+    description = 'Runs integration tests (tag "integration") against the disposable Jenkins from compose.test.yaml.'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'integration'
+    }
+    shouldRunAfter tasks.named('test')
+}
+
+tasks.named('bootRun') {
+    // Dev convenience: bind to loopback and keep data outside the agent workspace via GATEWAY_DATA_DIR.
+    systemProperty 'file.encoding', 'UTF-8'
+    jvmArgs '--enable-native-access=ALL-UNNAMED', '-XX:+DisableAttachMechanism', '-XX:-HeapDumpOnOutOfMemoryError',
+            '-XX:-UsePerfData'
+}
+
+tasks.named('jar') {
+    enabled = false
+}

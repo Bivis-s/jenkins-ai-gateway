@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* "Delay between runs" (LaunchDelay), shared by the launch form and the rerun confirmation: unticked means no delay,
+     whatever the field holds; the server checks the seconds only when it is ticked. app.js disables the field while
+     the box is unticked. Reads ${delay} (a LaunchDelay), ${error} and ${agentDelay} (the delay a draft of the agent
+     requested, null elsewhere). */-->
+<div th:fragment="delayControl" class="mb-3 col-lg-6" id="launch-delay"
+     th:with="badDelay=${error != null and error.is('delaySeconds')}">
+    <div class="form-check mb-1">
+        <input class="form-check-input" type="checkbox" id="delay-on" name="delay" value="true"
+               th:checked="${delay.on()}" aria-controls="delay-seconds">
+        <label class="form-check-label" for="delay-on">Delay between runs</label>
+    </div>
+    <div class="d-flex align-items-center gap-2 ms-4">
+        <input type="number" id="delay-seconds" name="delaySeconds" class="form-control form-control-sm w-auto"
+               min="1" max="3600" step="1" inputmode="numeric" th:value="${delay.shown()}"
+               aria-label="Delay between runs, seconds" aria-describedby="delay-help"
+               th:classappend="${badDelay} ? 'is-invalid'">
+        <span class="small">seconds</span>
+    </div>
+    <div th:if="${badDelay}" class="invalid-feedback d-block ms-4" th:text="${error.message()}">Error.</div>
+    <div class="form-text ms-4" id="delay-help">Sends the runs one by one in batch order and waits this long
+        after each run that was sent. There is no pause after a run that was not sent (skipped or
+        refused).</div>
+    <div th:if="${agentDelay != null}" class="form-text ms-4" id="delay-agent"
+         th:text="${'Delay between runs requested by the agent: ' + agentDelay + 's.'}">Requested: 60s.</div>
+    <details class="help ms-4" id="help-delay">
+        <summary aria-label="Help: delay between runs" title="Delay between runs">?</summary>
+        <div class="help-body small">
+            <p class="mb-1">The gateway must stay unlocked while the batch is being sent. After a lock or a
+                restart, sending continues at the next unlock.</p>
+            <p class="mb-1">A run that is more than 30 minutes late is not sent, and neither are the runs
+                after it; you can rerun them. Stop batch cancels the runs not sent yet.</p>
+            <p class="mb-0" th:with="d=${delay.defaults()}">Ticked by default from
+                <span th:text="${d.thresholdRuns()}">10</span> runs, with
+                <span th:text="${d.delaySeconds()}">60</span> seconds ·
+                <a th:href="@{/settings/batches#delay-threshold}">change the defaults</a></p>
+        </div>
+    </details>
+</div>
+</body>
+</html>

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Token created')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Token <span th:text="${created.name()}">name</span> created</h1>
+    <div class="alert alert-warning" role="alert">This is the only time the token is shown. Copy it now; it cannot be
+        displayed again. If it is lost, revoke it and create a new one.</div>
+    <div class="card card-body mb-3">
+        <label class="form-label fw-semibold" for="token-value">Token</label>
+        <div class="d-flex gap-2 align-items-start">
+            <code id="token-value" class="token-value fs-6 flex-grow-1 p-2 border rounded" th:text="${created.plaintext()}">jgw_...</code>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-copy-target="token-value">Copy</button>
+        </div>
+        <p class="small text-muted mt-2 mb-0">
+            Expires: <span th:text="${created.expiresAt() == null} ? 'never' : ${fmt.time(created.expiresAt())}">never</span>
+        </p>
+    </div>
+    <div class="card card-body mb-4">
+        <p class="mb-1">Give it to the agent through the environment variable <code th:text="${tokenEnv}">JENKINS_GATEWAY_TOKEN</code>,
+            for example in the <code>env</code> section of the agent's <code>settings.json</code>:</p>
+        <pre class="help-text mb-0">"env": { "<span th:text="${tokenEnv}">JENKINS_GATEWAY_TOKEN</span>": "jgw_..." }</pre>
+    </div>
+    <a class="btn btn-primary" th:href="@{/agent/tokens}">Done</a>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

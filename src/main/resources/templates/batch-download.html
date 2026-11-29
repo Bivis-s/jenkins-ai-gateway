@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Download')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <th:block th:if="${table == null}">
+        <h1 class="h4 mb-3" th:text="${'Download from batch #' + number}">Download from batch #1</h1>
+        <div class="alert alert-warning" role="alert"><th:block th:replace="~{fragments/layout :: message(${problem})}">Error.</th:block></div>
+        <a class="btn btn-outline-secondary" th:href="@{/batches/{n}(n=${number})}">Back to the batch</a>
+    </th:block>
+
+    <th:block th:if="${table != null}">
+        <h1 class="h4 mb-1">Download from batch
+            <a th:href="@{/batches/{n}(n=${number})}" th:text="${'#' + number}">#1</a>
+            <span class="text-break-all" th:text="${table.batch().name()}">name</span></h1>
+        <p class="small text-muted mb-2" id="download-help">One zip archive with complete console logs and the selected
+            artifacts, read from Jenkins while it downloads. A file larger than the artifact size limit
+            (<span th:text="${fmt.bytes(artifactMax)}">2 GiB</span>) or than what is left of the archive size limit
+            (<span th:text="${fmt.bytes(archiveMax)}">2 GiB</span>) is skipped; a log that contains the Jenkins token or
+            an agent token is left out. <code>manifest.txt</code> in the archive lists every file with its size and every
+            skipped file with the reason. The download stops after
+            <span th:text="${timeLimit}">30</span> minutes.</p>
+        <div th:if="${problem != null}" class="alert alert-warning" role="alert" id="download-error"><th:block th:replace="~{fragments/layout :: message(${problem})}">Error.</th:block></div>
+        <p th:unless="${table.hasAvailable()}" class="alert alert-info" id="download-nothing">No run of this batch has a
+            build in Jenkins: there is nothing to download.</p>
+
+        <form th:if="${table.hasAvailable()}" method="post" th:action="@{/batches/{n}/archive(n=${number})}"
+              id="download-form">
+            <input type="hidden" name="fp" th:value="${table.fingerprint()}">
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-2" data-dl-tools hidden>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-dl-preset="logs">Logs only</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-dl-preset="artifacts">All artifacts</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-dl-preset="all">Everything</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-dl-preset="none">Clear</button>
+                <input type="search" class="form-control form-control-sm dl-filter" data-dl-filter
+                       placeholder="Filter artifact paths" aria-label="Filter artifact paths">
+            </div>
+            <div class="table-responsive dl-scroll mb-2">
+                <table class="table table-sm table-bordered align-middle download-table" id="download-table">
+                    <thead>
+                    <tr>
+                        <th scope="col">File</th>
+                        <th th:each="col : ${table.columns()}" scope="col" class="text-center small"
+                            th:classappend="${col.available()} ? '' : 'dl-unavailable text-muted'"
+                            th:id="${'dl-col-' + col.position()}">
+                            <input th:if="${col.available()}" type="checkbox" class="form-check-input" hidden
+                                   th:attr="data-dl-col=${col.position()},aria-label=${'All files of run ' + col.position()}">
+                            <span class="mono text-break-all d-block" th:text="${col.job().fullName()}">team/app</span>
+                            <th:block th:if="${col.build() != null}">
+                                <a th:if="${links.available()}" th:href="${links.build(col.job(), col.build())}"
+                                   target="_blank" rel="noopener noreferrer" th:text="${'#' + col.build() + ' ↗'}">#41 ↗</a>
+                                <span th:unless="${links.available()}" th:text="${'#' + col.build()}">#41</span>
+                            </th:block>
+                            <span class="d-block" th:text="${col.mergedPositions().isEmpty() ? 'run ' + col.position()
+                                    : 'runs ' + col.position() + ', ' + #strings.listJoin(col.mergedPositions(), ', ')}">run 1</span>
+                            <span th:if="${col.available() and col.running()}" class="badge text-bg-primary">running</span>
+                            <span th:if="${col.state().name() == 'NO_BUILD'}" class="d-block">no build</span>
+                            <span th:if="${col.state().name() == 'GONE'}" class="d-block">no longer in Jenkins</span>
+                        </th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr id="dl-row-log">
+                        <th scope="row" class="fw-normal">
+                            <label class="d-flex gap-2 align-items-center mb-0">
+                                <input type="checkbox" class="form-check-input mt-0" hidden data-dl-row="log"
+                                       aria-label="Console log of every run">
+                                <strong>Console log</strong></label>
+                        </th>
+                        <td th:each="col : ${table.columns()}" class="text-center"
+                            th:classappend="${col.available()} ? '' : 'dl-unavailable text-muted'">
+                            <input th:if="${col.available()}" type="checkbox" class="form-check-input" name="c"
+                                   th:value="${col.position() + '.log'}"
+                                   th:checked="${selected.contains(col.position() + '.log')}"
+                                   th:attr="data-dl-cell=${'log:' + col.position()},aria-label=${'Console log of run ' + col.position()}">
+                            <span th:unless="${col.available()}">—</span>
+                        </td>
+                    </tr>
+                    <tr th:each="path, it : ${table.paths()}" th:attr="data-dl-path=${path}">
+                        <th scope="row" class="fw-normal">
+                            <label class="d-flex gap-2 align-items-center mb-0">
+                                <input type="checkbox" class="form-check-input mt-0" hidden
+                                       th:attr="data-dl-row=${it.index},aria-label=${'Artifact ' + path + ' of every run'}">
+                                <span class="mono text-break-all" th:text="${path}">out/app.jar</span></label>
+                        </th>
+                        <td th:each="col : ${table.columns()}" class="text-center"
+                            th:classappend="${col.available()} ? '' : 'dl-unavailable text-muted'">
+                            <input th:if="${col.available() and col.has(path)}" type="checkbox" class="form-check-input"
+                                   name="c" th:value="${col.position() + '.' + it.index}"
+                                   th:checked="${selected.contains(col.position() + '.' + it.index)}"
+                                   th:attr="data-dl-cell=${it.index + ':' + col.position()},aria-label=${path + ' of run ' + col.position()}">
+                            <span th:if="${col.available() and !col.artifactsListed()}"
+                                  title="The artifact list of this build could not be read from Jenkins.">?</span>
+                            <span th:if="${!col.available() or (col.artifactsListed() and !col.has(path))}">—</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p th:if="${table.paths().isEmpty()}" class="small text-muted">The builds have no archived artifacts.</p>
+            <div class="d-flex gap-3 align-items-center">
+                <button type="submit" class="btn btn-primary">Download zip</button>
+                <span class="small"><span data-dl-count th:text="${selected.size()}">3</span> files selected</span>
+                <a class="small" th:href="@{/batches/{n}(n=${number})}">Back to the batch</a>
+            </div>
+            <p class="small text-muted mt-2 mb-0">“—”: the run has no such file. Grey runs have no build in Jenkins.
+                A running build can be selected: its log so far is downloaded.</p>
+        </form>
+    </th:block>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

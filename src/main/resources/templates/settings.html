@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Settings')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
+<main class="container">
+    <h1 class="h3 mb-3">Settings</h1>
+    <ul th:replace="~{fragments/layout :: settingsTabs('limits')}"></ul>
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <form method="post" th:action="@{/settings/limits}" class="card mb-4" autocomplete="off">
+        <div class="card-header fw-semibold">Protective limits</div>
+        <div class="card-body">
+            <p class="small text-muted">Apply to agent calls from the next request on. Truncation is always explicit
+                to the agent.</p>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>Limit</th><th>Value</th><th>Unit</th><th>Allowed</th><th>Default</th></tr></thead>
+                    <tbody>
+                    <tr th:each="row : ${limitRows}">
+                        <td><label th:for="'limit-' + ${row.name()}" th:text="${row.label()}">Limit</label></td>
+                        <td><input type="number" class="form-control form-control-sm" th:id="'limit-' + ${row.name()}"
+                                   th:name="${row.name()}" th:value="${row.value()}" th:attr="min=${row.min()},max=${row.max()}"
+                                   required th:classappend="${error != null and error.is(row.name())} ? 'is-invalid'"></td>
+                        <td th:text="${row.unit()}">s</td>
+                        <td class="text-nowrap" th:text="${row.min()} + ' - ' + ${row.max()}">1 - 60</td>
+                        <td th:text="${row.def()}">5</td>
+                    </tr>
+                    <tr th:with="row=${launchWindowRow}">
+                        <td><label th:for="'limit-' + ${row.name()}" th:text="${row.label()}">Launch confirmation window</label>
+                            <div class="small text-muted">After the master password is entered for a batch launch, rerun or
+                                stop, further ones need no password for this long; 0 = the password every time.</div></td>
+                        <td><input type="number" class="form-control form-control-sm" th:id="'limit-' + ${row.name()}"
+                                   th:name="${row.name()}" th:value="${row.value()}" th:attr="min=${row.min()},max=${row.max()}"
+                                   required th:classappend="${error != null and error.is(row.name())} ? 'is-invalid'"></td>
+                        <td th:text="${row.unit()}">min</td>
+                        <td class="text-nowrap" th:text="${row.min()} + ' - ' + ${row.max()}">0 - 30</td>
+                        <td th:text="${row.def()}">10</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p class="small text-muted mb-0">Fixed, not editable: JSON request body at most 64 KiB, nesting depth 16.</p>
+            <div th:replace="~{fragments/layout :: confirm(${revision}, 'limits')}"></div>
+            <button type="submit" class="btn btn-primary mt-3">Save limits</button>
+        </div>
+    </form>
+
+    <form method="post" th:action="@{/settings/password}" class="card mb-4" autocomplete="off">
+        <div class="card-header fw-semibold">Change the master password</div>
+        <div class="card-body">
+            <input type="hidden" name="revision" th:value="${revision}">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label for="currentPassword" class="form-label">Current master password</label>
+                    <input type="password" id="currentPassword" name="currentPassword" class="form-control" required
+                           autocomplete="off" th:classappend="${error != null and error.is('currentPassword')} ? 'is-invalid'">
+                </div>
+                <div class="col-md-4">
+                    <label for="newPassword" class="form-label">New master password</label>
+                    <input type="password" id="newPassword" name="newPassword" class="form-control" required
+                           autocomplete="new-password" th:attr="minlength=${minPasswordLength}"
+                           th:classappend="${error != null and error.is('newPassword')} ? 'is-invalid'">
+                </div>
+                <div class="col-md-4">
+                    <label for="confirmPassword" class="form-label">Repeat the new password</label>
+                    <input type="password" id="confirmPassword" name="confirmPassword" class="form-control" required
+                           autocomplete="new-password" th:attr="minlength=${minPasswordLength}"
+                           th:classappend="${error != null and error.is('confirmPassword')} ? 'is-invalid'">
+                </div>
+            </div>
+            <p class="form-text">At least <span th:text="${minPasswordLength}">12</span> characters. There is no
+                recovery for a forgotten master password.</p>
+            <button type="submit" class="btn btn-primary">Change password</button>
+        </div>
+    </form>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

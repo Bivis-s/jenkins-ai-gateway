@@ -1,0 +1,14 @@
+# Ready-to-run snapshot: the base image plus a fully provisioned and seeded JENKINS_HOME.
+# Build context: integration/jenkins/build/ (contains jgw-home.tar produced by build-snapshot.sh).
+ARG BASE_IMAGE=jgw-test-jenkins:base
+FROM ${BASE_IMAGE}
+
+USER root
+# Plugins are already installed and exploded in the baked home; dropping the reference copies
+# makes the entrypoint's copy step trivial.
+RUN rm -rf /usr/share/jenkins/ref/plugins /usr/share/jenkins/ref/plugins.txt /opt/jgw-home
+# The tar contains the top-level directory jgw-home/ and keeps uid/gid 1000 (jenkins).
+ADD jgw-home.tar /opt/
+USER jenkins
+# Fail the build if ownership was not preserved (a chown -R here would double the image size).
+RUN test -w /opt/jgw-home/config.xml && test -w /opt/jgw-home/jobs
