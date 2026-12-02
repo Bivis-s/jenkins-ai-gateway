@@ -99,7 +99,7 @@ abstract class BatchStackTestBase extends UiTestBase {
             List<String> off = now.stream().filter(id -> !enabledBefore.contains(id)).toList();
             List<String> on = enabledBefore.stream().filter(id -> !now.contains(id)).toList();
             if (!off.isEmpty()) {
-                vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), off, false);
+                setOperations(off, false);
             }
             enable(on);
             vault.replaceRules(PASSWORD.toCharArray(), revision(), rulesBefore);
@@ -111,15 +111,9 @@ abstract class BatchStackTestBase extends UiTestBase {
         }
     }
 
-    /** Enables operations: reads together, each mutating one on its own (the only way the vault allows). */
+    /** Enables operations: one bulk change per risk class (decision E25). */
     void enable(List<String> ids) {
-        List<String> reads = ids.stream().filter(id -> !isMutating(id)).toList();
-        if (!reads.isEmpty()) {
-            vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), reads, true);
-        }
-        for (String id : ids.stream().filter(BatchStackTestBase::isMutating).toList()) {
-            vault.setOperationEnabled(PASSWORD.toCharArray(), revision(), id, true);
-        }
+        setOperations(ids, true);
     }
 
     private static Set<String> enabledOperations(VaultView v) {

@@ -7,6 +7,7 @@ import io.jgw.batch.BatchStatus;
 import io.jgw.batch.BatchStore;
 import io.jgw.batch.NewBatch;
 import io.jgw.batch.NewRun;
+import io.jgw.batch.NewTemplate;
 import io.jgw.core.AllowRule;
 import io.jgw.core.JobKind;
 import io.jgw.core.JobName;
@@ -31,7 +32,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /**
  * "Grant access" (decision H11) is a policy change: the master password every time (an admin session alone and the
  * launch confirmation window are never enough), the form's revision (stale gives 409), and exactly the proposed rules
- * are stored, never dropping the parameter constraints of the rule that decided before.
+ * are stored, never dropping the parameter constraints of the rule that decided before. A grant of trigger includes
+ * stop (decision H25); a read-only grant never adds it.
  */
 class UiGrantTest extends UiTestBase {
 
@@ -62,6 +64,8 @@ class UiGrantTest extends UiTestBase {
     @AfterEach
     void tearDown() throws Exception {
         ensureUnlocked();
+        // other classes share the store: a leftover draft would push their batches off the first page of /batches
+        store.deleteBatch(draft);
         for (AllowRule r : view().rules()) {
             if (r.pattern().startsWith(folder + "/")) {
                 vault.deleteRule(PASSWORD.toCharArray(), revision(), r.pattern());
@@ -149,8 +153,8 @@ class UiGrantTest extends UiTestBase {
         assertThat(ok.getResponse().getRedirectedUrl()).isEqualTo("/agent/access");
         List<AllowRule> added = view().rules().stream().filter(r -> r.pattern().startsWith(folder + "/")).toList();
         assertThat(added).containsExactly(new AllowRule(folder + "/**", true, false, false, ENV_DEV, "team rule"),
-                new AllowRule(folder + "/app", true, true, false, ENV_DEV, "team rule"),
-                new AllowRule(folder + "/lib", true, true, false, ENV_DEV, "team rule"));
+                new AllowRule(folder + "/app", true, true, true, ENV_DEV, "team rule"),
+                new AllowRule(folder + "/lib", true, true, true, ENV_DEV, "team rule"));
         assertThat(journal.search(JournalFilter.all().withSource("ui"), 200, 0).rows())
                 .anyMatch(r -> r.operation().equals("admin.rule.grant") && r.status().equals("OK"));
         String after = page(admin, "/agent/access/grant?batch=" + draft);
@@ -164,7 +168,65 @@ class UiGrantTest extends UiTestBase {
         String key = field(html, "grant-prefix", "key");
         MvcResult ok = mvc.perform(grant("prefix", key, revision()).param("masterPassword", PASSWORD)).andReturn();
         assertThat(ok.getResponse().getStatus()).isEqualTo(302);
-        assertThat(view().rules()).contains(new AllowRule(folder + "/**", true, true, false, ENV_DEV, "team rule"));
+        assertThat(view().rules()).contains(new AllowRule(folder + "/**", true, true, true, ENV_DEV, "team rule"));
         assertThat(view().rules()).noneMatch(r -> r.pattern().equals(folder + "/app"));
+    }
+
+    @Test
+    void aTemplateGrantSaysThatStopIsGrantedWithTriggerAndStoresIt() throws Exception {
+        long template = store.insertTemplate(new NewTemplate("Grant " + folder, null,
+                List.of(JobName.parse(folder + "/app"), JobName.parse(folder + "/lib")), null, null, Instant.now()));
+        String html = page(admin, "/agent/access/grant?template=" + template);
+        assertCspClean(html, "/agent/access/grant");
+        String f = html.replaceAll("\\s+", " ");
+        assertThat(f).contains("Template Grant " + folder + ": the agent needs read and trigger rights to launch it. The "
+                        + "stop right is granted with trigger so that it can stop what it starts.")
+                .contains(folder + "/app</span>: <span>read + trigger + stop</span>")
+                .contains("See jobs and builds (read), Start builds (trigger), Stop builds (stop)")
+                .contains("id=\"grant-stop-warning\"")
+                .contains("lets the agent stop any running build of these jobs, including builds it did not start")
+                .contains("also need the matching operations to be enabled");
+        // the warning is always visible, never behind a "?"
+        assertThat(html.replaceAll("(?s)<details.*?</details>", "")).contains("id=\"grant-stop-warning\"");
+
+        String key = field(html, "grant-exact", "key");
+        MvcResult ok = mvc.perform(post("/agent/access/grant").session(admin).with(csrf())
+                .param("template", Long.toString(template)).param("option", "exact").param("key", key)
+                .param("revision", Long.toString(revision())).param("masterPassword", PASSWORD)).andReturn();
+        assertThat(ok.getResponse().getStatus()).isEqualTo(302);
+        assertThat(view().rules().stream().filter(r -> r.pattern().startsWith(folder + "/")).toList()).containsExactly(
+                new AllowRule(folder + "/**", true, false, false, ENV_DEV, "team rule"),
+                new AllowRule(folder + "/app", true, true, true, ENV_DEV, "team rule"),
+                new AllowRule(folder + "/lib", true, true, true, ENV_DEV, "team rule"));
+        store.deleteTemplate(template);
+    }
+
+    @Test
+    void aReadOnlyGrantStoresReadOnlyAndShowsNoStopWarning() throws Exception {
+        String job = folder + "z/app";
+        String html = page(admin, "/agent/access/grant?job=" + job + "&need=read");
+        String f = html.replaceAll("\\s+", " ");
+        assertThat(f).contains("The agent needs read rights on these jobs.").doesNotContain("stop right is granted")
+                .doesNotContain("id=\"grant-stop-warning\"").doesNotContain("Stop builds (stop)");
+        String key = field(html, "grant-exact", "key");
+        try {
+            MvcResult ok = mvc.perform(post("/agent/access/grant").session(admin).with(csrf()).param("job", job)
+                    .param("need", "read").param("option", "exact").param("key", key)
+                    .param("revision", Long.toString(revision())).param("masterPassword", PASSWORD)).andReturn();
+            assertThat(ok.getResponse().getStatus()).isEqualTo(302);
+            assertThat(view().rules()).contains(AllowRule.of(job, true, false, false));
+        } finally {
+            if (view().rules().stream().anyMatch(r -> r.pattern().equals(job))) {
+                vault.deleteRule(PASSWORD.toCharArray(), revision(), job);
+            }
+        }
+    }
+
+    @Test
+    void aJobThatCanBeTriggeredButNotStoppedGetsNoGrant() throws Exception {
+        vault.addRule(PASSWORD.toCharArray(), revision(), AllowRule.of(folder + "/app", true, true, false));
+        String html = page(admin, "/agent/access/grant?job=" + folder + "/app&need=trigger");
+        assertThat(html).contains("Nothing to grant").doesNotContain("id=\"grant-exact\"");
+        assertThat(view().rules()).contains(AllowRule.of(folder + "/app", true, true, false));
     }
 }

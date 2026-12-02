@@ -16,10 +16,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
- * Operations screen: every catalog operation with its description, risk class and state; one
- * enable/disable form per operation; bulk "Enable selected" / "Disable selected", "Enable all read operations" and
- * "Disable all operations" (MUTATE operations are only ever enabled one by one, next to a consequence warning).
- * Every change needs the master password (asked in a dialog by the UI) and the form's revision.
+ * Operations screen: every catalog operation with its description, risk class and state, in two sections (read and
+ * mutating operations, shown as two columns on wide screens); one enable/disable form per operation; per section a
+ * bulk "Enable selected" / "Disable selected" form whose request names the section's risk class (decision E25: the
+ * vault refuses an id of the other class); "Disable all operations" as a quick action at the top (decision E26). There
+ * is no "enable all" action. The mutating section carries an always visible consequence warning. Every change needs
+ * the master password (asked in a dialog by the UI) and the form's revision.
  */
 @Controller
 public class OperationsController {
@@ -32,6 +34,12 @@ public class OperationsController {
     static final String STOP_WARNING = "Stops ANY running build of a job with the 'stop' right, including builds the "
             + "agent did not start (builds started by people, schedules or other jobs).";
     static final String GENERIC_MUTATE_WARNING = "This operation changes Jenkins state.";
+    /**
+     * Note shown next to {@code batches.draft} (decision C26): a read operation that sends nothing to Jenkins but stores
+     * drafts in the gateway.
+     */
+    static final String DRAFT_WARNING = "Sends nothing to Jenkins, but stores the agent's batch as a draft in the "
+            + "gateway for you to review. A draft you launch runs with your authority and the values the agent chose: its trigger right and parameter restrictions do not limit it.";
 
     /** One row of the table. */
     public record OperationRow(String id, RiskClass riskClass, String summary, String description, String route,
@@ -69,39 +77,32 @@ public class OperationsController {
         return "redirect:/agent/operations";
     }
 
-    @PostMapping("/agent/operations/enable-read")
-    String enableAllRead(@RequestParam long revision, @RequestParam(defaultValue = "") String masterPassword,
-                         HttpServletResponse response, Model model, RedirectAttributes flash) {
-        try {
-            actions.policyChange("admin.operation.enable-all-read", null, masterPassword,
-                    pw -> vault.enableAllReadOperations(pw, revision));
-        } catch (FormRejected e) {
-            e.apply(model, response, "enable-read");
-            return view(model);
-        }
-        flash.addFlashAttribute("notice", "All read operations enabled. Mutating operations were not changed.");
-        return "redirect:/agent/operations";
-    }
-
     /**
-     * "Enable selected" / "Disable selected": one change for all ticked operations. Enabling refuses mutating
-     * operations (they are enabled only one by one, next to their warning); the vault enforces that as well.
+     * "Enable selected" / "Disable selected" of one section: one change for all ticked operations of that section.
+     * {@code group} is the section's risk class ({@code READ} or {@code MUTATE}); the vault refuses any id of the other
+     * class, so read and mutating operations are never changed in one request (decision E25).
      */
     @PostMapping("/agent/operations/bulk")
     String bulk(@RequestParam(name = "operationIds", required = false) List<String> operationIds,
-                @RequestParam boolean enabled, @RequestParam long revision,
-                @RequestParam(defaultValue = "") String masterPassword, HttpServletResponse response, Model model,
-                RedirectAttributes flash) {
+                @RequestParam(defaultValue = "") String group, @RequestParam boolean enabled,
+                @RequestParam long revision, @RequestParam(defaultValue = "") String masterPassword,
+                HttpServletResponse response, Model model, RedirectAttributes flash) {
         List<String> ids = operationIds == null ? List.of() : operationIds.stream().distinct().toList();
+        RiskClass riskClass = parseGroup(group);
         try {
+            if (riskClass == null) {
+                throw new FormRejected(new UiError("operationIds", "Choose read or mutating operations."));
+            }
             if (ids.isEmpty()) {
                 throw new FormRejected(new UiError("operationIds", "Select at least one operation."));
             }
             actions.policyChange(enabled ? "admin.operation.enable-selected" : "admin.operation.disable-selected",
-                    String.join(",", ids), masterPassword, pw -> vault.setOperationsEnabled(pw, revision, ids, enabled));
+                    String.join(",", ids), masterPassword,
+                    pw -> vault.setOperationsEnabled(pw, revision, riskClass, ids, enabled));
         } catch (FormRejected e) {
-            e.apply(model, response, "bulk");
+            e.apply(model, response, bulkForm(riskClass));
             model.addAttribute("selected", Set.copyOf(ids));
+            model.addAttribute("retryEnabled", enabled); // which button was pressed: the password dialog asks again
             return view(model);
         }
         flash.addFlashAttribute("notice", ids.size() + (ids.size() == 1 ? " operation " : " operations ")
@@ -124,6 +125,20 @@ public class OperationsController {
         return "redirect:/agent/operations";
     }
 
+    /** The risk class named by a bulk form, or {@code null} for anything else. */
+    private static RiskClass parseGroup(String group) {
+        return switch (group) {
+            case "READ" -> RiskClass.READ;
+            case "MUTATE" -> RiskClass.MUTATE;
+            default -> null;
+        };
+    }
+
+    /** Id of the bulk form of a section (also the name of its master password field, {@code mp-<form>}). */
+    static String bulkForm(RiskClass riskClass) {
+        return riskClass == RiskClass.MUTATE ? "bulk-mutate" : "bulk-read";
+    }
+
     private String view(Model model) {
         VaultView view = vault.view();
         if (!model.containsAttribute("selected")) {
@@ -131,7 +146,8 @@ public class OperationsController {
         }
         List<OperationRow> rows = view.operations().stream().map(OperationsController::row).toList();
         model.addAttribute("revision", view.revision());
-        model.addAttribute("rows", rows);
+        model.addAttribute("readRows", rows.stream().filter(r -> !r.mutating()).toList());
+        model.addAttribute("mutatingRows", rows.stream().filter(OperationRow::mutating).toList());
         model.addAttribute("active", "operations");
         return "operations";
     }
@@ -141,6 +157,7 @@ public class OperationsController {
         String warning = switch (o.id()) {
             case "builds.trigger" -> TRIGGER_WARNING;
             case "builds.stop" -> STOP_WARNING;
+            case "batches.draft" -> DRAFT_WARNING;
             default -> o.riskClass() == RiskClass.MUTATE ? GENERIC_MUTATE_WARNING : null;
         };
         return new OperationRow(o.id(), o.riskClass(), o.summary(), d.description(), d.method() + " " + d.fullPath(),

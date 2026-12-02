@@ -28,7 +28,7 @@
         <table class="table table-sm align-middle small batch-grid" id="batch-runs">
             <thead><tr>
                 <th>Run</th><th>Status</th><th>Duration</th>
-                <th th:each="c : ${grid.columns()}" class="text-break-all" th:text="${c}">Build</th>
+                <th th:each="c : ${grid.columns()}" class="stage-head" th:text="${c}">Build</th>
                 <th th:if="${grid.columns().isEmpty()}">Progress</th>
             </tr></thead>
             <tbody>
@@ -57,7 +57,7 @@
                 <td>
                     <span class="badge" th:classappend="${badges.run(r.status())}" th:text="${r.status()}">RUNNING</span>
                     <div th:if="${r.buildGone()}" class="text-muted">Build no longer in Jenkins</div>
-                    <div th:if="${row.hasStages() and r.reason() != null and !r.buildGone()}" class="fst-italic text-break-all"
+                    <div th:if="${row.hasStages() and r.reason() != null and !r.buildGone()}" class="fst-italic text-prose"
                          th:text="${r.reason()}">reason</div>
                 </td>
                 <td th:text="${fmt.duration(row.durationMs())}">4m 10s</td>
@@ -74,7 +74,7 @@
                         </th:block>
                     </td>
                 </th:block>
-                <td th:unless="${row.hasStages()}" class="text-break-all"
+                <td th:unless="${row.hasStages()}" class="text-prose"
                     th:colspan="${grid.columns().isEmpty() ? 1 : grid.columns().size()}">
                     <th:block th:if="${r.status().name() == 'QUEUED'}">
                         <span class="fst-italic" th:text="${r.queueWhy() != null ? r.queueWhy() : 'Waiting in the Jenkins queue'}">Waiting</span>
@@ -102,7 +102,7 @@
                         <tbody>
                         <tr th:each="v : ${d.values()}">
                             <td class="mono text-break-all" th:text="${v.key}">NAME</td>
-                            <td class="mono text-break-all pre-wrap" th:text="${v.value}">value</td>
+                            <td class="mono text-break-all pre-wrap" th:text="${fmt.visible(v.value)}">value</td>
                         </tr>
                         </tbody>
                     </table>
@@ -110,7 +110,7 @@
                     <p th:if="${r.tests() != null}" class="mb-1"
                        th:text="${'Tests: ' + r.tests().total() + ' total, ' + r.tests().failed() + ' failed, '
                                  + r.tests().skipped() + ' skipped'}">Tests</p>
-                    <p th:if="${r.reason() != null}" class="mb-1 text-break-all"
+                    <p th:if="${r.reason() != null}" class="mb-1 text-prose"
                        th:text="${(r.status().name() == 'SKIPPED' ? 'Skipped: ' : (r.status().name() == 'ERROR' ? 'Error: ' : 'Note: ')) + r.reason()}">Reason</p>
                     <p th:if="${r.queueId() != null}" class="mb-1 text-muted" th:text="${'Queue item ' + r.queueId()}">Queue item</p>
                     <a th:if="${rerunnable}" class="btn btn-sm btn-outline-secondary"

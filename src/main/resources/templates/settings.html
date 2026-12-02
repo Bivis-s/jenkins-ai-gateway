@@ -11,31 +11,42 @@
     <form method="post" th:action="@{/settings/limits}" class="card mb-4" autocomplete="off">
         <div class="card-header fw-semibold">Protective limits</div>
         <div class="card-body">
-            <p class="small text-muted">Apply to agent calls from the next request on. Truncation is always explicit
-                to the agent.</p>
+            <p class="small text-muted mb-1">Changes apply from the next request on; an open launch confirmation window
+                keeps its end. Truncation is always explicit to the agent.</p>
+            <p class="small text-muted">Applies to: <span class="badge text-bg-secondary">agent</span> agent calls to the
+                API, <span class="badge text-bg-info">UI</span> your own work in this web UI (browsing, launches,
+                tracking, downloads).</p>
             <div class="table-responsive">
-                <table class="table table-sm align-middle">
+                <table class="table table-sm align-middle limits-table">
                     <thead><tr><th>Limit</th><th>Value</th><th>Unit</th><th>Allowed</th><th>Default</th></tr></thead>
                     <tbody>
-                    <tr th:each="row : ${limitRows}">
-                        <td><label th:for="'limit-' + ${row.name()}" th:text="${row.label()}">Limit</label></td>
-                        <td><input type="number" class="form-control form-control-sm" th:id="'limit-' + ${row.name()}"
+                    <!--/* Every row, the launch confirmation window included, renders the same way: label, scope badges
+                         and "?" help come from LimitsForm.Row (AGENTS.md section 8). The input id limit-<name> is a
+                         link target of UI messages (e.g. /settings#limit-maxBatchRuns) and must not change. */-->
+                    <tr th:each="row : ${limitRows}" th:attr="data-limit=${row.name()}">
+                        <td>
+                            <div class="limit-head">
+                                <label th:for="'limit-' + ${row.name()}" th:text="${row.label()}">Limit</label>
+                                <span class="visually-hidden">Applies to:</span>
+                                <span th:if="${row.agent()}" class="badge text-bg-secondary scope-agent">agent</span>
+                                <span th:if="${row.ui()}" class="badge text-bg-info scope-ui">UI</span>
+                                <details class="help" th:id="'help-limit-' + ${row.name()}">
+                                    <summary th:attr="aria-label='Help: ' + ${row.label()}">?</summary>
+                                    <div class="help-body small" th:text="${row.help()}">What the limit restricts.</div>
+                                </details>
+                            </div>
+                            <!--/* security warning: always visible, never behind the "?" (AGENTS.md section 8) */-->
+                            <p th:if="${row.name() == 'launchConfirmWindowMinutes'}" id="limit-window-warning"
+                               class="small text-warning-emphasis mb-0 mt-1">While the window is open, anyone who can use
+                                this browser session can launch, rerun or stop without the master password. Set it to 0 to
+                                be asked every time.</p>
+                        </td>
+                        <td class="limit-value"><input type="number" class="form-control form-control-sm" th:id="'limit-' + ${row.name()}"
                                    th:name="${row.name()}" th:value="${row.value()}" th:attr="min=${row.min()},max=${row.max()}"
                                    required th:classappend="${error != null and error.is(row.name())} ? 'is-invalid'"></td>
                         <td th:text="${row.unit()}">s</td>
                         <td class="text-nowrap" th:text="${row.min()} + ' - ' + ${row.max()}">1 - 60</td>
                         <td th:text="${row.def()}">5</td>
-                    </tr>
-                    <tr th:with="row=${launchWindowRow}">
-                        <td><label th:for="'limit-' + ${row.name()}" th:text="${row.label()}">Launch confirmation window</label>
-                            <div class="small text-muted">After the master password is entered for a batch launch, rerun or
-                                stop, further ones need no password for this long; 0 = the password every time.</div></td>
-                        <td><input type="number" class="form-control form-control-sm" th:id="'limit-' + ${row.name()}"
-                                   th:name="${row.name()}" th:value="${row.value()}" th:attr="min=${row.min()},max=${row.max()}"
-                                   required th:classappend="${error != null and error.is(row.name())} ? 'is-invalid'"></td>
-                        <td th:text="${row.unit()}">min</td>
-                        <td class="text-nowrap" th:text="${row.min()} + ' - ' + ${row.max()}">0 - 30</td>
-                        <td th:text="${row.def()}">10</td>
                     </tr>
                     </tbody>
                 </table>

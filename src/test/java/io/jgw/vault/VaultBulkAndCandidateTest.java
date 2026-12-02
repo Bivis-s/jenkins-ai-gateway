@@ -3,6 +3,8 @@ package io.jgw.vault;
 import static io.jgw.vault.VaultTestSupport.JENKINS_TOKEN;
 import static io.jgw.vault.VaultTestSupport.OTHER_PASSWORD;
 import static io.jgw.vault.VaultTestSupport.PASSWORD;
+import static io.jgw.core.RiskClass.MUTATE;
+import static io.jgw.core.RiskClass.READ;
 import static io.jgw.vault.VaultTestSupport.setUp;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -10,19 +12,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.jgw.core.ErrorCode;
 import io.jgw.core.GatewayException;
 import io.jgw.core.JenkinsEndpoint;
+import io.jgw.core.OperationCatalog;
+import io.jgw.core.OperationDescriptor;
+import io.jgw.core.RiskClass;
 import io.jgw.vault.VaultTestSupport.MutableClock;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Bulk enable/disable, "Disable all" (decision E17) and the candidate endpoint used by "Test connection" and by the
+ * Bulk enable/disable per risk class (decisions E17, E25), "Disable all" (decision E17) and the candidate endpoint used by "Test connection" and by the
  * test that runs on save (decision E16). Every policy change needs the master password and the current revision;
  * a refused change leaves the vault exactly as it was.
  */
@@ -72,63 +78,104 @@ class VaultBulkAndCandidateTest {
 
     // ------------------------------------------------------------------------------- bulk enable / disable
 
+    private static final List<String> MUTATING = OperationCatalog.all().stream()
+            .filter(d -> d.riskClass() == RiskClass.MUTATE).map(OperationDescriptor::id).toList();
+
     @Test
     void bulkEnableAndDisableIsOneRevision() {
         long r0 = rev();
-        admin.setOperationsEnabled(pw(), r0, List.of("jobs.list", "me.get", "builds.get"), true);
+        admin.setOperationsEnabled(pw(), r0, READ, List.of("jobs.list", "me.get", "builds.get"), true);
         assertThat(rev()).isEqualTo(r0 + 1);
         assertThat(enabled()).containsExactlyInAnyOrder("jobs.list", "me.get", "builds.get");
-        admin.setOperationsEnabled(pw(), rev(), List.of("me.get", "builds.get"), false);
+        admin.setOperationsEnabled(pw(), rev(), READ, List.of("me.get", "builds.get"), false);
         assertThat(rev()).isEqualTo(r0 + 2);
         assertThat(enabled()).containsExactly("jobs.list");
     }
 
     @Test
-    void bulkEnableRefusesMutatingOperationsButBulkDisableAcceptsThem() {
-        VaultView before = admin.view();
-        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), List.of("jobs.list", "builds.trigger"), true))
-                .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "can only be enabled on its own"));
-        assertThat(admin.view()).isEqualTo(before);
-        assertThat(enabled()).isEmpty();
-        // one by one, mutating operations can be enabled; bulk disable takes them away again
+    void everyMutatingOperationCanBeEnabledAndDisabledInOneChange() {
+        assertThat(MUTATING).contains("builds.trigger", "builds.stop", "batches.create", "batches.rerun",
+                "batches.stop");
+        long r0 = rev();
+        admin.setOperationsEnabled(pw(), r0, MUTATE, MUTATING, true);
+        assertThat(rev()).isEqualTo(r0 + 1);
+        assertThat(enabled()).containsExactlyInAnyOrderElementsOf(MUTATING);
+        assertThat(vault.policy().enabledOperations()).containsExactlyInAnyOrderElementsOf(MUTATING);
+        admin.setOperationsEnabled(pw(), rev(), MUTATE, List.of("builds.stop", "batches.stop"), false);
+        assertThat(rev()).isEqualTo(r0 + 2);
+        assertThat(enabled()).containsExactlyInAnyOrder("builds.trigger", "batches.create", "batches.rerun");
+    }
+
+    @Test
+    void bulkRefusesAnIdOfTheOtherRiskClassForEnablingAndDisablingWithoutChangingAnything() {
+        admin.setOperationEnabled(pw(), rev(), "jobs.list", true);
         admin.setOperationEnabled(pw(), rev(), "builds.trigger", true);
-        admin.setOperationEnabled(pw(), rev(), "builds.stop", true);
-        admin.setOperationsEnabled(pw(), rev(), List.of("builds.trigger", "builds.stop"), false);
-        assertThat(enabled()).isEmpty();
+        VaultView before = admin.view();
+        for (boolean enable : List.of(true, false)) {
+            // a mixed list, under either group
+            assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), READ,
+                    List.of("jobs.list", "builds.trigger"), enable))
+                    .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "builds.trigger is not a read"));
+            assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), MUTATE,
+                    List.of("builds.trigger", "jobs.list"), enable))
+                    .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "jobs.list is not a mutating"));
+            // a mutating id alone under the read group, a read id alone under the mutating group
+            assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), READ, List.of("builds.stop"), enable))
+                    .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "builds.stop is not a read"));
+            assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), MUTATE, List.of("me.get"), enable))
+                    .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "me.get is not a mutating"));
+            // the mismatch is found wherever it is in the list
+            assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), MUTATE,
+                    Stream.concat(MUTATING.stream(), Stream.of("jobs.get")).toList(), enable))
+                    .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "jobs.get is not a mutating"));
+            // no group
+            assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), null, List.of("jobs.list"), enable))
+                    .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "Choose read or mutating"));
+        }
+        assertThat(admin.view()).isEqualTo(before);
+        assertThat(vault.policy().enabledOperations()).containsExactlyInAnyOrder("jobs.list", "builds.trigger");
     }
 
     @Test
     void bulkRefusesUnknownIdsAndEmptyListsWithoutChangingAnything() {
         admin.setOperationEnabled(pw(), rev(), "jobs.list", true);
         VaultView before = admin.view();
-        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), List.of("jobs.get", "jobs.delete"), true))
+        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), READ, List.of("jobs.get", "jobs.delete"), true))
                 .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "Unknown operation"));
-        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), List.of("jobs.list", "../x"), false))
+        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), READ, List.of("jobs.list", "../x"), false))
                 .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "Unknown operation"));
-        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), List.of(), true))
-                .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "Select at least one"));
-        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), null, false))
-                .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "Select at least one"));
+        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), MUTATE, List.of("builds.trigger", "builds.kill"),
+                true)).isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "Unknown operation"));
+        for (var group : RiskClass.values()) {
+            assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), group, List.of(), true))
+                    .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "Select at least one"));
+            assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev(), group, null, false))
+                    .isInstanceOfSatisfying(GatewayException.class, invalid("operationIds", "Select at least one"));
+        }
         assertThat(admin.view()).isEqualTo(before);
     }
 
     @Test
     void bulkAndDisableAllNeedTheMasterPasswordAndTheCurrentRevision() {
-        admin.setOperationsEnabled(pw(), rev(), List.of("jobs.list", "jobs.get"), true);
+        admin.setOperationsEnabled(pw(), rev(), READ, List.of("jobs.list", "jobs.get"), true);
         VaultView before = admin.view();
-        assertThatThrownBy(() -> admin.setOperationsEnabled(OTHER_PASSWORD.toCharArray(), rev(), List.of("jobs.list"), false))
+        assertThatThrownBy(() -> admin.setOperationsEnabled(OTHER_PASSWORD.toCharArray(), rev(), READ,
+                List.of("jobs.list"), false)).isInstanceOf(VaultAuthenticationException.class);
+        assertThatThrownBy(() -> admin.setOperationsEnabled(OTHER_PASSWORD.toCharArray(), rev(), MUTATE, MUTATING, true))
                 .isInstanceOf(VaultAuthenticationException.class);
         assertThatThrownBy(() -> admin.disableAllOperations(OTHER_PASSWORD.toCharArray(), rev()))
                 .isInstanceOf(VaultAuthenticationException.class);
         assertThatThrownBy(() -> admin.disableAllOperations(pw(), rev() - 1)).isInstanceOf(VaultConflictException.class);
-        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev() - 1, List.of("jobs.get"), false))
+        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev() - 1, READ, List.of("jobs.get"), false))
+                .isInstanceOf(VaultConflictException.class);
+        assertThatThrownBy(() -> admin.setOperationsEnabled(pw(), rev() - 1, MUTATE, MUTATING, true))
                 .isInstanceOf(VaultConflictException.class);
         assertThat(admin.view()).isEqualTo(before);
     }
 
     @Test
     void disableAllDisablesEverythingAndKeepsRulesAndLimits() {
-        admin.enableAllReadOperations(pw(), rev());
+        admin.setOperationsEnabled(pw(), rev(), READ, List.of("jobs.list", "jobs.get", "batches.draft"), true);
         admin.setOperationEnabled(pw(), rev(), "builds.trigger", true);
         admin.addRule(pw(), rev(), new io.jgw.core.AllowRule("team/**", true, false, false, java.util.Map.of(), ""));
         VaultView before = admin.view();

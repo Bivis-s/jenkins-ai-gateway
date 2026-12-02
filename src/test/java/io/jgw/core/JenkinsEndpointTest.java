@@ -132,22 +132,7 @@ class JenkinsEndpointTest {
         assertThat(detector.containsSecret("echo: Authorization: Basic " + basic)).isTrue();
         assertThat(detector.containsSecret("token " + new String(TOKEN))).isTrue();
         assertThat(detector.containsSecret("nothing here " + basic.substring(1))).isFalse();
-        SecretLeakDetector none = () -> new SecretLeakDetector.Scanner() {
-            @Override
-            public boolean feed(CharSequence chunk) {
-                return false;
-            }
-
-            @Override
-            public boolean feed(byte[] bytes, int offset, int length) {
-                return false;
-            }
-
-            @Override
-            public boolean found() {
-                return false;
-            }
-        };
+        SecretLeakDetector none = SecretScanner.none();
         assertThat(SecretLeakDetector.anyOf(none, detector).containsSecret("x " + basic)).isTrue();
         assertThat(SecretLeakDetector.anyOf(detector, none).containsSecret("x " + basic)).isTrue();
         assertThat(SecretLeakDetector.anyOf(none, none).containsSecret("x " + basic)).isFalse();

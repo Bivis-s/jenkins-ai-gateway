@@ -119,7 +119,7 @@ public class GatewayException extends RuntimeException {
     public static GatewayException operationDisabled(String operationId) {
         return new GatewayException(ErrorCode.FORBIDDEN,
                 "Operation '" + operationId + "' is disabled by the administrator.", null,
-                "Ask the administrator to enable '" + operationId + "' in the gateway UI (Agent > Operations).");
+                "Ask the administrator to enable '" + operationId + "' in the gateway UI (Agent -> Operations).");
     }
 
     /**
@@ -135,7 +135,7 @@ public class GatewayException extends RuntimeException {
         return new GatewayException(ErrorCode.FORBIDDEN,
                 "The job is not in the gateway allowlist or lacks the '" + right + "' right.", field,
                 "Use GET /api/v1/jobs to see allowed jobs, or ask the administrator to grant '" + right
-                        + "' for this job (Jobs screen).");
+                        + "' for this job (Agent -> Job access screen).");
     }
 
     /** Generic {@code UPSTREAM_ERROR} for an unexpected upstream failure (no hint); the cause is never shown. */

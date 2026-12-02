@@ -114,8 +114,8 @@
                 <label for="batch-name" class="form-label small mb-1">Batch name</label>
                 <input type="text" id="batch-name" name="name" class="form-control form-control-sm" maxlength="120"
                        th:value="${name}" autocomplete="off"
-                       th:placeholder="${template != null ? 'Default: the template name and the time'
-                                        : 'Default: the first job, the number of other runs and the time'}">
+                       th:placeholder="${template != null ? 'Default: the template name and the time (UTC)'
+                                        : 'Default: the first job, the number of other runs and the time (UTC)'}">
             </div>
 
             <div th:replace="~{fragments/launch-delay :: delayControl}"></div>

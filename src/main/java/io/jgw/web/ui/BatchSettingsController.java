@@ -15,8 +15,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
  * Settings, Batches: how often the gateway asks Jenkins about unfinished batches and how often a batch page refreshes
- * its grid (3-30 seconds, decision H8), and the launch form's defaults for the delay between runs (from how many runs
- * it is ticked, and the delay prefilled then). The values live in the batch store, not in the vault: they change
+ * its grid ("Poll interval", 3-30 seconds, decision H8), and the suggested delay between runs ("Suggest a delay for
+ * batches with at least" so many runs, and the "Suggested delay"), which are the launch form's defaults and the
+ * recommendation in the agent's {@code me.get}. The values live in the batch store, not in the vault: they change
  * nothing about agent access (the delay defaults are only defaults of the launch form and a recommendation shown to the
  * agent, never enforced), so saving them needs only the admin session (CSRF-protected form), like the job display
  * settings. The form is saved as a whole: an invalid value saves nothing. Saving is journaled.
@@ -36,7 +37,7 @@ public class BatchSettingsController {
 
     @GetMapping("/settings/batches")
     String page(Model model) {
-        model.addAttribute("active", "settings");
+        model.addAttribute("active", "settings-batches");
         model.addAttribute("storeNotice", store.unavailableMessage());
         model.addAttribute("min", BatchStore.MIN_POLL_INTERVAL_SECONDS);
         model.addAttribute("max", BatchStore.MAX_POLL_INTERVAL_SECONDS);
@@ -69,15 +70,16 @@ public class BatchSettingsController {
         long start = System.nanoTime();
         try {
             int seconds = wholeNumber(pollIntervalSeconds, "pollIntervalSeconds", "Enter a whole number of seconds "
-                    + "from " + BatchStore.MIN_POLL_INTERVAL_SECONDS + " to " + BatchStore.MAX_POLL_INTERVAL_SECONDS + ".");
+                    + "from " + BatchStore.MIN_POLL_INTERVAL_SECONDS + " to " + BatchStore.MAX_POLL_INTERVAL_SECONDS
+                    + " for \"Poll interval\".");
             DelayDefaults delays = null;
             if (delayThresholdRuns != null || defaultDelaySeconds != null) {
                 int threshold = wholeNumber(delayThresholdRuns, "delayThresholdRuns", "Enter a whole number of runs "
                         + "from " + DelayDefaults.MIN_THRESHOLD_RUNS + " to " + DelayDefaults.MAX_THRESHOLD_RUNS
-                        + " for the delay default.");
+                        + " for \"Suggest a delay for batches with at least\".");
                 int delay = wholeNumber(defaultDelaySeconds, "defaultDelaySeconds", "Enter a whole number of seconds "
                         + "from " + NewBatch.MIN_DELAY_SECONDS + " to " + NewBatch.MAX_DELAY_SECONDS
-                        + " for the default delay.");
+                        + " for \"Suggested delay\".");
                 delays = new DelayDefaults(threshold, delay);
             }
             store.saveBatchSettings(seconds, delays);
@@ -85,8 +87,8 @@ public class BatchSettingsController {
                     : ", delay " + delays.delaySeconds() + " s from " + delays.thresholdRuns() + " runs");
             journal.success(OPERATION, detail, start);
             flash.addFlashAttribute("notice", "Batches are now checked every " + seconds + " seconds."
-                    + (delays == null ? "" : " A launch form with " + delays.thresholdRuns() + " or more runs proposes "
-                    + "a delay of " + delays.delaySeconds() + " seconds between runs."));
+                    + (delays == null ? "" : " A delay of " + delays.delaySeconds() + " seconds between runs is "
+                    + "suggested for batches with at least " + delays.thresholdRuns() + " runs."));
         } catch (GatewayException e) {
             if (e.code() == ErrorCode.VAULT_LOCKED) {
                 throw e;

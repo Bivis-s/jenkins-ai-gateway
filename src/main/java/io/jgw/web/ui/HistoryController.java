@@ -69,10 +69,35 @@ public class HistoryController {
 
     private final ObjectProvider<JournalQueryService> journal;
     private final UiJournal uiJournal;
+    private final ObjectProvider<io.jgw.batch.BatchStore> batches;
 
-    public HistoryController(ObjectProvider<JournalQueryService> journal, UiJournal uiJournal) {
+    public HistoryController(ObjectProvider<JournalQueryService> journal, UiJournal uiJournal,
+                             ObjectProvider<io.jgw.batch.BatchStore> batches) {
         this.journal = journal;
         this.uiJournal = uiJournal;
+        this.batches = batches;
+    }
+
+    /**
+     * The batch numbers of {@code rows} that have no batch page any more (deleted from the history): shown without a
+     * link. Display only; when the batch store cannot be read, every number keeps its link.
+     */
+    private java.util.Set<Long> goneBatches(List<io.jgw.history.JournalRow> rows) {
+        java.util.Set<Long> gone = new java.util.HashSet<>();
+        io.jgw.batch.BatchStore store = batches.getIfAvailable();
+        if (store == null) {
+            return gone;
+        }
+        try {
+            for (io.jgw.history.JournalRow r : rows) {
+                if (r.batch() != null && !gone.contains(r.batch()) && store.batch(r.batch()).isEmpty()) {
+                    gone.add(r.batch());
+                }
+            }
+        } catch (RuntimeException unavailable) {
+            return new java.util.HashSet<>();
+        }
+        return gone;
     }
 
     @GetMapping("/history")
@@ -110,6 +135,7 @@ public class HistoryController {
         model.addAttribute("jsonlUrl", exportUrl("jsonl", operation, job, status, source, batchText));
         model.addAttribute("availability", result.availability().name());
         model.addAttribute("rows", result.rows());
+        model.addAttribute("goneBatches", goneBatches(result.rows()));
         model.addAttribute("facets", facets.availability() == JournalAvailability.AVAILABLE ? facets : null);
         model.addAttribute("page", p);
         model.addAttribute("prevUrl", p > 0 ? url(operation, job, status, source, batchText, p - 1) : null);

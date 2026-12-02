@@ -67,6 +67,9 @@ class AllowlistTest {
                 .isInstanceOfSatisfying(GatewayException.class, e -> {
                     assertThat(e.code()).isEqualTo(ErrorCode.FORBIDDEN);
                     assertThat(e.field()).isEqualTo("job");
+                    // allowlist rules are managed under Agent -> Job access, not on the Jobs browser
+                    assertThat(e.hint()).contains("grant 'read'").contains("(Agent -> Job access screen)")
+                            .doesNotContain("Jobs screen");
                 });
     }
 
@@ -150,10 +153,118 @@ class AllowlistTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"**", "/**", "a/*", "a/**/b", "*/b", "a*", "a/b**", "a/../b/**", "a//b", "", "a/**/**"})
+    @ValueSource(strings = {"/**", "a/*", "a/**/b", "*/b", "a*", "a/b**", "a/../b/**", "a//b", "", "a/**/**",
+            "*", "***", "**/x", "**/**", " **", "** ", "**/", ".*", "^.*$", "a/.*"})
     void rejectsInvalidPatterns(String pattern) {
+        // a bare "**" was rejected before decision B8; every other wildcard form still is
         assertThatThrownBy(() -> AllowRule.of(pattern, true, false, false))
-                .isInstanceOfSatisfying(GatewayException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_ARGUMENT));
+                .isInstanceOfSatisfying(GatewayException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.INVALID_ARGUMENT);
+                    assertThat(e.field()).isEqualTo("pattern");
+                });
+        assertThatThrownBy(() -> AllowRule.exclude(pattern)).isInstanceOf(GatewayException.class);
+    }
+
+    // ------------------------------------------------------------------------------------- "**" (decision B8)
+
+    @Test
+    void bareDoubleStarIsAcceptedAsTheLeastSpecificPrefix() {
+        AllowRule all = AllowRule.of("**", true, false, false);
+        assertThat(all.isAllJobs()).isTrue();
+        assertThat(all.isPrefix()).isTrue();
+        assertThat(all.isExact()).isFalse();
+        assertThat(all.specificity()).isZero();
+        assertThat(AllowRule.of("a/**", true, false, false).specificity()).isEqualTo(1);
+        assertThat(AllowRule.of("a", true, false, false).specificity()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(AllowRule.of("a/**", true, false, false).isAllJobs()).isFalse();
+        assertThatThrownBy(all::base).isInstanceOf(IllegalStateException.class);
+        assertThat(AllowRule.exclude("**").isAllJobs()).isTrue();
+    }
+
+    @Test
+    void doubleStarCoversJobsAtAnyDepth() {
+        Allowlist list = Allowlist.of(List.of(AllowRule.of("**", true, true, false)));
+        for (String job : List.of("top", "a/b", "a/b/c/d/e", "repo/feature%2Flogin")) {
+            assertThat(list.allows(j(job), Permission.READ)).as(job).isTrue();
+            assertThat(list.allows(j(job), Permission.TRIGGER)).as(job).isTrue();
+            assertThat(list.allows(j(job), Permission.STOP)).as(job).isFalse();
+            assertThat(list.match(j(job)).orElseThrow().pattern()).isEqualTo("**");
+            assertThat(list.visibility(j(job))).isEqualTo(Allowlist.Visibility.READABLE);
+        }
+        assertThat(list.canList(Optional.empty())).isTrue();
+        assertThat(list.canList(Optional.of(j("a")))).isTrue();
+        assertThat(list.isNavigationFolder(j("a"))).isFalse(); // readable itself, not a navigation node
+    }
+
+    @Test
+    void moreSpecificHideRulesStillWinOverDoubleStar() {
+        List<AllowRule> rules = List.of(
+                AllowRule.of("**", true, true, true),
+                AllowRule.exclude("a/secret/**"),
+                AllowRule.exclude("a/hidden"),
+                AllowRule.exclude("top-secret"));
+        for (List<AllowRule> order : List.of(rules, rules.reversed())) {
+            Allowlist list = Allowlist.of(order);
+            for (Permission p : Permission.values()) {
+                // B1 refinement: the exclusion prefix also hides the folder item a/secret itself
+                assertThat(list.allows(j("a/secret"), p)).as(p.name()).isFalse();
+                assertThat(list.allows(j("a/secret/x"), p)).as(p.name()).isFalse();
+                assertThat(list.allows(j("a/secret/x/y"), p)).as(p.name()).isFalse();
+                assertThat(list.allows(j("a/hidden"), p)).as(p.name()).isFalse();
+                assertThat(list.allows(j("top-secret"), p)).as(p.name()).isFalse();
+            }
+            assertThat(list.match(j("a/secret")).orElseThrow().pattern()).isEqualTo("a/secret/**");
+            assertThat(list.visibility(j("a/secret"))).isEqualTo(Allowlist.Visibility.HIDDEN);
+            assertThat(list.visibility(j("a/secret/x"))).isEqualTo(Allowlist.Visibility.HIDDEN);
+            assertThat(list.visibility(j("a/hidden"))).isEqualTo(Allowlist.Visibility.HIDDEN);
+            assertThat(list.canList(Optional.of(j("a/secret")))).isFalse();
+            assertThatThrownBy(() -> list.require(j("a/secret/x"), Permission.READ, "job"))
+                    .isInstanceOfSatisfying(GatewayException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.FORBIDDEN));
+            // neighbours stay with "**"
+            assertThat(list.allows(j("a"), Permission.READ)).isTrue();
+            assertThat(list.allows(j("a/secretive"), Permission.STOP)).isTrue();
+            assertThat(list.allows(j("a/secret2/x"), Permission.TRIGGER)).isTrue();
+            assertThat(list.allows(j("top"), Permission.TRIGGER)).isTrue();
+        }
+    }
+
+    @Test
+    void hideDoubleStarWithNarrowerAllowRules() {
+        Allowlist list = Allowlist.of(List.of(AllowRule.exclude("**"), AllowRule.of("a/**", true, false, false)));
+        assertThat(list.allows(j("a/x"), Permission.READ)).isTrue();
+        assertThat(list.allows(j("b"), Permission.READ)).isFalse();
+        assertThat(list.allows(j("a"), Permission.READ)).isFalse();
+        assertThat(list.visibility(j("a"))).isEqualTo(Allowlist.Visibility.NAVIGATION);
+        assertThat(list.visibility(j("b"))).isEqualTo(Allowlist.Visibility.HIDDEN);
+        assertThat(list.canList(Optional.of(j("b")))).isFalse();
+    }
+
+    @Test
+    void moreSpecificRuleWithFewerRightsWinsOverDoubleStar() {
+        List<AllowRule> rules = List.of(
+                AllowRule.of("**", true, true, true),
+                AllowRule.of("a/**", true, false, false),
+                AllowRule.of("b/job", true, false, false));
+        for (List<AllowRule> order : List.of(rules, rules.reversed())) {
+            Allowlist list = Allowlist.of(order);
+            assertThat(list.allows(j("a/x"), Permission.READ)).isTrue();
+            assertThat(list.allows(j("a/x"), Permission.TRIGGER)).isFalse();
+            assertThat(list.allows(j("a/x/y"), Permission.STOP)).isFalse();
+            assertThat(list.allows(j("b/job"), Permission.TRIGGER)).isFalse();
+            // the folder item a itself stays with "**" (a readable prefix does not cover its folder, B1)
+            assertThat(list.allows(j("a"), Permission.TRIGGER)).isTrue();
+            assertThat(list.allows(j("b/other"), Permission.TRIGGER)).isTrue();
+        }
+    }
+
+    @Test
+    void ruleSupersededByKnowsDoubleStar() {
+        AllowRule all = new AllowRule("**", true, false, false, Map.of("ENV", List.of("dev")), "");
+        Allowlist list = Allowlist.of(List.of(all, AllowRule.of("a/**", true, true, false)));
+        assertThat(list.ruleSupersededBy(AllowRule.of("b/**", true, true, false))).contains(all);
+        assertThat(list.ruleSupersededBy(AllowRule.of("a/b/**", true, true, false)).orElseThrow().pattern()).isEqualTo("a/**");
+        assertThat(list.ruleSupersededBy(AllowRule.of("top", true, true, false))).contains(all);
+        assertThat(list.ruleSupersededBy(AllowRule.of("**", true, true, false))).isEmpty();
     }
 
     @Test

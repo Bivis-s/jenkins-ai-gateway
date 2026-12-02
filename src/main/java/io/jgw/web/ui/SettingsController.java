@@ -5,7 +5,9 @@ import io.jgw.vault.VaultAdminService;
 import io.jgw.vault.VaultManager;
 import io.jgw.vault.VaultView;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -79,23 +81,37 @@ public class SettingsController {
         return "redirect:/settings";
     }
 
-    /** One row of the limits table, with the current (or re-submitted) value. */
-    public record LimitRow(String name, String label, String unit, long min, long max, long def, String value) {
+    /**
+     * One row of the limits table, with the current (or re-submitted) value; {@code agent} and {@code ui} are the
+     * scope badges and {@code help} the "?" text of {@link LimitsForm.Row}.
+     */
+    public record LimitRow(String name, String label, String unit, boolean agent, boolean ui, String help, long min,
+                           long max, long def, String value) {
+
+        static LimitRow of(LimitsForm.Row r, String value) {
+            return new LimitRow(r.name(), r.label(), r.unit(), r.scope().agent(), r.scope().ui(), r.help(), r.min(),
+                    r.max(), r.def(), value);
+        }
     }
 
     private String view(Model model, Map<String, String> submitted) {
         VaultView view = vault.view();
         Limits limits = view.limits();
-        model.addAttribute("limitRows", LimitsForm.ROWS.stream().map(r -> new LimitRow(r.name(), r.label(), r.unit(),
-                r.min(), r.max(), r.def(), submitted != null && submitted.get(r.name()) != null
-                ? submitted.get(r.name()) : Long.toString(r.value(limits)))).toList());
+        List<LimitRow> rows = new ArrayList<>();
+        for (LimitsForm.Row r : LimitsForm.ROWS) {
+            rows.add(LimitRow.of(r, submittedOr(submitted, r, Long.toString(r.value(limits)))));
+        }
         LimitsForm.Row w = LimitsForm.LAUNCH_WINDOW;
-        model.addAttribute("launchWindowRow", new LimitRow(w.name(), w.label(), w.unit(), w.min(), w.max(), w.def(),
-                submitted != null && submitted.get(w.name()) != null ? submitted.get(w.name())
-                        : Integer.toString(view.settings().launchConfirmWindowMinutes())));
+        rows.add(LimitRow.of(w, submittedOr(submitted, w,
+                Integer.toString(view.settings().launchConfirmWindowMinutes()))));
+        model.addAttribute("limitRows", List.copyOf(rows));
         model.addAttribute("revision", view.revision());
         model.addAttribute("minPasswordLength", VaultManager.MIN_MASTER_PASSWORD_LENGTH);
         model.addAttribute("active", "settings");
         return "settings";
+    }
+
+    private static String submittedOr(Map<String, String> submitted, LimitsForm.Row row, String current) {
+        return submitted != null && submitted.get(row.name()) != null ? submitted.get(row.name()) : current;
     }
 }

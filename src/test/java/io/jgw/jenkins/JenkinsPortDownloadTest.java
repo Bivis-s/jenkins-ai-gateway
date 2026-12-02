@@ -166,15 +166,45 @@ class JenkinsPortDownloadTest {
     void theWholeConsoleLogIsStreamed() throws IOException {
         String text = "line 1\n".repeat(50_000);
         jenkins.on("GET", APP + "/7/consoleText", ex -> FakeJenkins.respond(ex, 200, "text/plain", text));
+        jenkins.logState(APP + "/7", false);
         try (LogStream log = port.openConsole(call(), JOB, 7)) {
+            assertThat(log.live()).isFalse();
             assertThat(new String(log.body().readAllBytes(), StandardCharsets.UTF_8)).isEqualTo(text);
         }
-        assertThat(paths()).containsExactly(APP + "/api/json", APP + "/7/consoleText");
+        // Jenkins is asked whether it still writes the log before the log is opened (decision D12)
+        assertThat(jenkins.requests()).extracting(r -> r.method() + " " + r.path()).containsExactly(
+                "GET " + APP + "/api/json", "HEAD " + APP + "/7/logText/progressiveText", "GET " + APP + "/7/consoleText");
         assertThat(jenkins.requests("POST")).isEmpty();
     }
 
     @Test
+    void aRunningBuildsLogIsMarkedLive() throws IOException {
+        jenkins.on("GET", APP + "/7/consoleText", ex -> FakeJenkins.respond(ex, 200, "text/plain", "tick 1\n"));
+        jenkins.logState(APP + "/7", true);
+        try (LogStream log = port.openConsole(call(), JOB, 7)) {
+            assertThat(log.live()).isTrue();
+            assertThat(new String(log.body().readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("tick 1\n");
+        }
+    }
+
+    @Test
+    void withoutAnAnswerToTheLogStateTheLogIsNotOpened() throws Exception {
+        jenkins.on("GET", APP + "/7/consoleText", ex -> FakeJenkins.respond(ex, 200, "text/plain", "x"));
+        // no progressiveText route: 404
+        assertThatThrownBy(() -> port.openConsole(call(), JOB, 7))
+                .extracting(e -> ((GatewayException) e).code()).isEqualTo(ErrorCode.NOT_FOUND);
+        try (FakeJenkins other = FakeJenkins.http()) {
+            jenkins.on("HEAD", APP + "/7/logText/progressiveText", FakeJenkins.redirect(302, other.baseUrl() + "/x"));
+            assertThatThrownBy(() -> port.openConsole(call(), JOB, 7))
+                    .extracting(e -> ((GatewayException) e).code()).isEqualTo(ErrorCode.UPSTREAM_ERROR);
+            assertThat(other.requests()).isEmpty();
+        }
+        assertThat(paths()).doesNotContain(APP + "/7/consoleText");
+    }
+
+    @Test
     void aSecretInTheLogFailsTheRead() throws IOException {
+        jenkins.logState(APP + "/7", false);
         jenkins.on("GET", APP + "/7/consoleText", ex -> FakeJenkins.respond(ex, 200, "text/plain",
                 "x".repeat(100_000) + Harness.JENKINS_TOKEN + "\nmore"));
         try (LogStream log = port.openConsole(call(), JOB, 7)) {
@@ -196,6 +226,7 @@ class JenkinsPortDownloadTest {
                 .extracting(e -> ((GatewayException) e).code()).isEqualTo(ErrorCode.NOT_FOUND);
         assertThat(paths()).doesNotContain("/job/team/job/gone/7/consoleText");
         try (FakeJenkins other = FakeJenkins.http()) {
+            jenkins.logState(APP + "/7", false);
             jenkins.on("GET", APP + "/7/consoleText", FakeJenkins.redirect(302, other.baseUrl() + "/log"));
             assertThatThrownBy(() -> port.openConsole(call(), JOB, 7))
                     .extracting(e -> ((GatewayException) e).code()).isEqualTo(ErrorCode.UPSTREAM_ERROR);

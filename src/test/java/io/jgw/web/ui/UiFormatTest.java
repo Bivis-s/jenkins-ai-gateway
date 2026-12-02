@@ -48,4 +48,17 @@ class UiFormatTest {
         assertThat(fmt.isoTime(null)).isNull();
         assertThat(fmt.time(Instant.parse("2026-11-17T10:15:07.890Z"))).isEqualTo("2026-11-17 10:15:07 UTC");
     }
+
+    @Test
+    void visibleWritesOutCharactersThatCannotBeSeenOrReorderTheText() {
+        UiFormat fmt = at("2026-11-17T12:00:00Z");
+        assertThat(fmt.visible(null)).isEmpty();
+        assertThat(fmt.visible("release-7 \u00e4\u65e5 \ud83d\ude00\n\tnext")).isEqualTo("release-7 \u00e4\u65e5 \ud83d\ude00\n\tnext");
+        assertThat(fmt.visible("main\u202Egnp.exe")).isEqualTo("main<U+202E>gnp.exe");
+        assertThat(fmt.visible("a\u200Bb\u2066c\u2069\uFEFF")).isEqualTo("a<U+200B>b<U+2066>c<U+2069><U+FEFF>");
+        assertThat(fmt.visible("x\r\u0000\u001B[0m\u007F\u0085")).isEqualTo("x<U+000D><U+0000><U+001B>[0m<U+007F><U+0085>");
+        assertThat(fmt.visible("a\u2028b\u2029c")).isEqualTo("a<U+2028>b<U+2029>c");
+        assertThat(fmt.visible("lone \ud83d end")).isEqualTo("lone <U+D83D> end");
+        assertThat(fmt.visible("\udb40\udc41")).as("a tag character").isEqualTo("<U+E0041>");
+    }
 }

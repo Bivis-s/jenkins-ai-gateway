@@ -119,6 +119,8 @@ class WebSkeletonTest {
         RawResponse r = send("GET", "/health", "Host: " + host);
         assertThat(r.status()).isEqualTo(400);
         assertThat(r.header("Content-Type")).startsWith("application/json");
+        assertThat(r.header("X-Gateway-Request-Id")).as("like every response").isNotBlank();
+        assertThat(r.body()).contains("\"requestId\":\"" + r.header("X-Gateway-Request-Id") + "\"");
         assertThat(r.body()).contains("\"code\":\"INVALID_ARGUMENT\"").contains("\"field\":\"Host\"")
                 .doesNotContain("vault");
         // default configuration: the hint names the default public base URL, never the rejected host

@@ -55,6 +55,17 @@ public record ArchiveResult(int files, long bytes, Map<SkipReason, Integer> skip
         skipped = Collections.unmodifiableMap(copy);
     }
 
+    /** What {@link #abortReason()} says when a log contained a secret only in the second read (D9). */
+    public static final String SECRET_ABORT_REASON = "A log changed between the two reads and contained a secret.";
+
+    /**
+     * How often the secret scanner withheld something in this download: every file left out for a secret, and the
+     * abort for a secret in the second read. An agent's download counts each like a withheld response (C16).
+     */
+    public int secretHits() {
+        return skipped.getOrDefault(SkipReason.SECRET, 0) + (aborted && SECRET_ABORT_REASON.equals(abortReason) ? 1 : 0);
+    }
+
     /** Number of skipped files. */
     public int skippedCount() {
         return skipped.values().stream().mapToInt(Integer::intValue).sum();

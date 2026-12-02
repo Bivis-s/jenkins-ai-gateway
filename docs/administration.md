@@ -36,7 +36,7 @@ start.
 | --- | --- | --- |
 | Jenkins connection | Jenkins URL, user, API token, CA certificates, browser URL, "Test connection" ([setup](setup.md#4-connect-jenkins-settings--jenkins-connection)) | master password (the test: signed-in session) |
 | Limits and password | [Protective limits](reference.md#protective-limits), the launch confirmation window, the master password | master password |
-| Batches | Poll interval of batch tracking; defaults of the launch form for the delay between runs (journaled as `admin.settings.batches`) | signed-in session |
+| Batches | Poll interval of batch tracking; the suggested delay between runs ("Suggest a delay for batches with at least", "Suggested delay": defaults of the launch form and a recommendation to the agent, not enforced; journaled as `admin.settings.batches`) | signed-in session |
 | Journal | Retention and size limit (below) | master password |
 | Job display | What the Jobs screen shows ([user guide](user-guide.md#jobs-screen)) | signed-in session |
 
@@ -125,8 +125,9 @@ docker compose build
 docker compose up -d
 ```
 
-The volume is kept. New operations stay disabled after an upgrade; "Enable all read operations" turns on only the
-read ones. If a release changes a file format, its release notes say so; going back then means restoring the backup
+The volume is kept. New operations stay disabled after an upgrade; enable them on Agent → Operations with their own
+switch or the bulk form of their section. The Read section includes `batches.draft` (it stores drafts but sends
+nothing to Jenkins). If a release changes a file format, its release notes say so; going back then means restoring the backup
 taken before the upgrade.
 
 **`batches.db` version 4** (delay between runs). A gateway with this version upgrades a `batches.db` of version 3 (the

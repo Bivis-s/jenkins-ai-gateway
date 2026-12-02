@@ -492,6 +492,35 @@ class ArchiveServiceTest {
         assertThat(text(w.entries().get("batch-" + n + "_b/team__app/#41/console.log"))).isEqualTo("first");
     }
 
+    @Test
+    void ofARunningBuildTheEndOfTheLogIsHeldBackAndAFinishedOneIsComplete() throws IOException {
+        long n = batch("b", "team/app", 41, "team/lib", 7);
+        String safe = "compiling\n".repeat(20) + "TOKEN=";
+        int hold = new SecretScanner(List.of(TOKEN.toCharArray()), List.of()).holdBackBytes();
+        String finished = "lib log\nlast line without newline " + TOKEN.substring(0, 20);
+        for (int k = 1; k < TOKEN.length(); k++) {
+            port.builds.clear(); // fresh read counters
+            port.build("team/app", 41).log(safe + TOKEN.substring(0, k)).secondLog(safe + TOKEN + "\nmore\n").running();
+            port.build("team/lib", 7).log(finished);
+            Written w = write(n, new Selection(List.of(new Selection.Pick(1, true, List.of()),
+                    new Selection.Pick(2, true, List.of()))));
+            byte[] running = w.entries().get("batch-" + n + "_b/team__app/#41/console.log");
+            assertThat(running).as("cut after " + k).hasSize(safe.length() + k - hold);
+            assertThat(safe).as("cut after " + k).startsWith(text(running));
+            assertThat(text(w.entries().get("batch-" + n + "_b/team__lib/#7/console.log"))).isEqualTo(finished);
+            assertThat(w.manifest()).contains("team__app/#41/console.log\t" + running.length + " bytes");
+        }
+    }
+
+    @Test
+    void aRunningLogShorterThanTheHoldBackIsAnEmptyFile() throws IOException {
+        long n = batch("b", "team/app", 41);
+        port.build("team/app", 41).log("tick").running();
+        Written w = write(n, pick(1, true));
+        assertThat(w.entries().get("batch-" + n + "_b/team__app/#41/console.log")).isEmpty();
+        assertThat(port.builds.get("team/app#41").consoleReads.get()).as("no second read").isEqualTo(1);
+    }
+
     // ------------------------------------------------------------------------------- gone builds
 
     @Test
@@ -788,6 +817,7 @@ class ArchiveServiceTest {
             String log;
             String secondLog;
             boolean secretOnRead;
+            boolean running;
             boolean failList;
             final Map<String, byte[]> artifacts = new LinkedHashMap<>();
             final Map<String, Long> lengths = new LinkedHashMap<>();
@@ -801,6 +831,12 @@ class ArchiveServiceTest {
 
             Build secondLog(String text) {
                 secondLog = text;
+                return this;
+            }
+
+            /** Jenkins reports the log as still being written. */
+            Build running() {
+                running = true;
                 return this;
             }
 
@@ -912,7 +948,7 @@ class ArchiveServiceTest {
                     }
                 };
             }
-            return new LogStream(in);
+            return new LogStream(in, b.running);
         }
 
         @Override

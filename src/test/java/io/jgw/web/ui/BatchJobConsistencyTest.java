@@ -110,6 +110,7 @@ class BatchJobConsistencyTest extends BatchStackTestBase {
             jenkins.json(path(job) + "/5/api/json", "{\"number\":5,\"artifacts\":[]}");
             String log = job.equals(hidden()) ? "HIDDEN-JOB-LOG\n" : "allowed job log\n";
             jenkins.on("GET", path(job) + "/5/consoleText", ex -> FakeJenkins.respond(ex, 200, "text/plain", log));
+            jenkins.logState(path(job) + "/5", false);
         }
         rule(folder + "/vis/**", true, true, true);
         enable(List.of("logs.get"));
@@ -241,9 +242,9 @@ class BatchJobConsistencyTest extends BatchStackTestBase {
         }
         assertNoRequestNames(hidden());
         assertThat(jenkins.requests()).as("only the genuine job's build is read").allSatisfy(r -> {
-            assertThat(r.method()).isEqualTo("GET");
+            assertThat(r.method()).isIn("GET", "HEAD");
             assertThat(r.path()).isIn(path(allowed()) + "/api/json", path(allowed()) + "/5/api/json",
-                    path(allowed()) + "/5/consoleText");
+                    path(allowed()) + "/5/consoleText", path(allowed()) + "/5/logText/progressiveText");
         });
         assertThat(jenkins.requests("POST")).isEmpty();
         assertThat(store.runs(n)).extracting(RunRecord::status).containsExactly(RunStatus.SUCCESS);
@@ -364,7 +365,7 @@ class BatchJobConsistencyTest extends BatchStackTestBase {
             assertNoRequestNames(editedJob);
             assertThat(jenkins.requests()).allSatisfy(x -> assertThat(x.path())
                     .isIn(path(genuineJob) + "/api/json", path(genuineJob) + "/5/api/json",
-                            path(genuineJob) + "/5/consoleText"));
+                            path(genuineJob) + "/5/consoleText", path(genuineJob) + "/5/logText/progressiveText"));
         }
     }
 }

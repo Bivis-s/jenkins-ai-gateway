@@ -12,8 +12,10 @@ import java.util.Set;
  * parameter validation, the admin UI toggle and the agent help (AGENTS.md §3).
  *
  * @param id                 stable operation id, e.g. {@code builds.trigger}
- * @param method             {@link HttpMethod#GET} for READ (query parameters), {@link HttpMethod#POST} for MUTATE
- *                           (JSON body, {@code Content-Type: application/json} only)
+ * @param method             {@link HttpMethod#GET} (query parameters) or {@link HttpMethod#POST} (JSON body,
+ *                           {@code Content-Type: application/json} only); decides where the parameters travel and
+ *                           which input limits apply, independently of the risk class, except that a MUTATE operation
+ *                           is always POST (decision C26)
  * @param path               route relative to {@code /api/v1}, starting with {@code /}, without query, e.g.
  *                           {@code /builds/log}
  * @param riskClass          READ or MUTATE
@@ -84,8 +86,8 @@ public record OperationDescriptor(
         if (!path.startsWith("/") || path.contains("?")) {
             throw new IllegalArgumentException(id + ": path must start with '/' and contain no query");
         }
-        if ((riskClass == RiskClass.READ) != (method == HttpMethod.GET)) {
-            throw new IllegalArgumentException(id + ": READ operations use GET, MUTATE operations use POST");
+        if (riskClass == RiskClass.MUTATE && method != HttpMethod.POST) {
+            throw new IllegalArgumentException(id + ": MUTATE operations use POST");
         }
         Set<String> names = new HashSet<>();
         for (ParamSpec p : params) {
@@ -127,6 +129,15 @@ public record OperationDescriptor(
         return riskClass == RiskClass.MUTATE;
     }
 
+    /**
+     * {@code true} for operations whose parameters are a JSON body ({@code POST}, with the body size, nesting depth,
+     * duplicate-key and unknown-field rules); {@code false} for query-string operations ({@code GET}). Follows the
+     * method, never the risk class (decision C26).
+     */
+    public boolean takesJsonBody() {
+        return method == HttpMethod.POST;
+    }
+
     /** {@code true} for operations that stream a download ({@link ResponseKind#BINARY} or {@link ResponseKind#ARCHIVE}). */
     public boolean isDownload() {
         return responseKind == ResponseKind.BINARY || responseKind == ResponseKind.ARCHIVE;
@@ -135,7 +146,8 @@ public record OperationDescriptor(
     /**
      * Total time budget of one call, used by the caller to compute {@link OperationContext#deadline()}:
      * <ul>
-     *   <li>{@code artifacts.download} ({@link ResponseKind#BINARY}): {@link Limits#artifactDownloadTimeout()};</li>
+     *   <li>{@code artifacts.download} and {@code logs.download} ({@link ResponseKind#BINARY}):
+     *       {@link Limits#artifactDownloadTimeout()};</li>
      *   <li>{@code batches.download} ({@link ResponseKind#ARCHIVE}): {@link Limits#archiveDownloadTimeout()};</li>
      *   <li>otherwise {@link Limits#operationTimeout()} plus the requested wait ({@code waitParam}) seconds,
      *       so a long-poll {@code builds.get?waitSeconds=90} is not cut by the 30 s operation timeout.</li>

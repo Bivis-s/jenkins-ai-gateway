@@ -621,7 +621,7 @@ class UiBatchPageTest extends UiTestBase {
         String html = page(admin, "/batches?q=" + job);
         assertCspClean(html, "batches list");
         String f = flat(html);
-        assertThat(f).contains("<thead><tr><th>#</th><th>Created</th><th>Name</th><th>Status</th><th>Source</th>"
+        assertThat(f).contains("<thead><tr><th>#</th><th>Created (UTC)</th><th>Name</th><th>Status</th><th>Source</th>"
                 + "<th>Duration</th> <th>Runs</th></tr></thead>");
         assertThat(f).as("another year: the year is shown, seconds only in the title")
                 .contains("<a href=\"/batches/" + past + "\">#" + past + "</a></td> <td class=\"text-nowrap\">"
@@ -717,6 +717,14 @@ class UiBatchPageTest extends UiTestBase {
             assertThat(r.getFlashMap().get("warning")).as(bad).isNotNull();
             assertThat(store.pollIntervalSeconds()).as(bad).isEqualTo(5);
         }
+        for (String poll : List.of("2", "31", "abc", "")) {
+            MvcResult r = mvc.perform(post("/settings/batches").session(admin).with(csrf())
+                    .param("pollIntervalSeconds", poll).param("delayThresholdRuns", "10")
+                    .param("defaultDelaySeconds", "60")).andReturn();
+            assertThat(String.valueOf(r.getFlashMap().get("warning"))).as("the message names the setting: " + poll)
+                    .contains("\"Poll interval\"").doesNotContain("The poll interval");
+            assertThat(store.pollIntervalSeconds()).as("nothing is saved: " + poll).isEqualTo(5);
+        }
         MvcResult noCsrf = mvc.perform(post("/settings/batches").session(admin).param("pollIntervalSeconds", "7"))
                 .andReturn();
         assertThat(noCsrf.getResponse().getStatus()).isEqualTo(403);
@@ -737,14 +745,16 @@ class UiBatchPageTest extends UiTestBase {
         assertCspClean(html, "settings batches");
         assertThat(html).contains("id=\"delay-threshold\"").contains("id=\"default-delay\"")
                 .contains("name=\"delayThresholdRuns\"").contains("name=\"defaultDelaySeconds\"")
-                .contains("value=\"10\"").contains("value=\"60\"")
-                .contains("&quot;Delay between runs&quot; ticked by default")
-                .contains("only defaults of the launch form and a recommendation shown to the agent");
+                .contains("value=\"10\"").contains("value=\"60\"");
+        assertThat(html.replaceAll("\\s+", " ")).contains("opens with \"Delay between runs\" ticked")
+                .contains("These are suggestions, not limits.");
         MvcResult saved = mvc.perform(post("/settings/batches").session(admin).with(csrf())
                 .param("pollIntervalSeconds", "6").param("delayThresholdRuns", "2")
                 .param("defaultDelaySeconds", "3600")).andReturn();
         assertThat(saved.getResponse().getStatus()).isEqualTo(302);
         assertThat(saved.getFlashMap().get("warning")).isNull();
+        assertThat(saved.getFlashMap().get("notice")).isEqualTo("Batches are now checked every 6 seconds. A delay of "
+                + "3600 seconds between runs is suggested for batches with at least 2 runs.");
         assertThat(store.pollIntervalSeconds()).isEqualTo(6);
         assertThat(store.delayDefaults()).isEqualTo(new io.jgw.batch.DelayDefaults(2, 3600));
         assertThat(page(admin, "/settings/batches")).contains("value=\"2\"").contains("value=\"3600\"");
@@ -756,8 +766,18 @@ class UiBatchPageTest extends UiTestBase {
                     .param("defaultDelaySeconds", b[1])).andReturn();
             String what = b[0] + "/" + b[1];
             assertThat(r.getFlashMap().get("warning")).as(what).isNotNull();
+            assertThat(String.valueOf(r.getFlashMap().get("warning"))).as("the message names the setting: " + what)
+                    .contains(b[0].equals("10") ? "\"Suggested delay\"" : "\"Suggest a delay for batches with at least\"");
             assertThat(store.pollIntervalSeconds()).as("nothing is saved: " + what).isEqualTo(6);
             assertThat(store.delayDefaults()).as(what).isEqualTo(new io.jgw.batch.DelayDefaults(2, 3600));
+        }
+        for (String poll : List.of("2", "31", "abc", "")) {
+            MvcResult r = mvc.perform(post("/settings/batches").session(admin).with(csrf())
+                    .param("pollIntervalSeconds", poll).param("delayThresholdRuns", "10")
+                    .param("defaultDelaySeconds", "60")).andReturn();
+            assertThat(String.valueOf(r.getFlashMap().get("warning"))).as("the message names the setting: " + poll)
+                    .contains("\"Poll interval\"").doesNotContain("The poll interval");
+            assertThat(store.pollIntervalSeconds()).as("nothing is saved: " + poll).isEqualTo(6);
         }
         MvcResult noCsrf = mvc.perform(post("/settings/batches").session(admin).param("pollIntervalSeconds", "7")
                 .param("delayThresholdRuns", "20").param("defaultDelaySeconds", "30")).andReturn();
@@ -769,5 +789,59 @@ class UiBatchPageTest extends UiTestBase {
         assertThat(store.pollIntervalSeconds()).isEqualTo(8);
         assertThat(store.delayDefaults()).as("a form without the fields keeps them")
                 .isEqualTo(new io.jgw.batch.DelayDefaults(2, 3600));
+    }
+
+    /**
+     * Settings, Batches explains itself (AGENTS.md section 8): every field has its label, its scope badges (each one
+     * applies to the agent and to the UI), a compact range next to it, one short visible sentence and a "?" help with
+     * the rest; the delay part says what the delay is for and that both values are suggestions, not limits, before the
+     * fields. The input ids that other pages link to are unchanged.
+     */
+    @Test
+    void theBatchSettingsPageNamesExplainsAndScopesEveryField() throws Exception {
+        String html = page(admin, "/settings/batches");
+        String flat = html.replaceAll("\\s+", " ");
+        assertThat(flat).doesNotContain("Propose a delay").doesNotContain("Default delay")
+                .contains("Applies to: <span class=\"badge text-bg-secondary\">agent</span>")
+                .contains("<span class=\"badge text-bg-info\">UI</span>");
+        String[][] fields = {
+                {"poll-interval", "Poll interval", "(from 3 to 30)", "How often the gateway asks Jenkins about the runs "
+                        + "of unfinished batches.", "yours and the agent's"},
+                {"delay-threshold", "Suggest a delay for batches with at least", "(from 2 to 1000)",
+                        "A launch form with at least this many runs opens with \"Delay between runs\" ticked.",
+                        "batchDelay.recommendedFromRuns"},
+                {"default-delay", "Suggested delay", "(from 1 to 3600)", "The pause after each run that is suggested "
+                        + "for these batches.", "batchDelay.recommendedSeconds"}};
+        for (String[] f : fields) {
+            String id = f[0];
+            int start = flat.indexOf("<label for=\"" + id + "\"");
+            int end = flat.indexOf("id=\"" + id + "-text\"");
+            assertThat(start).as(id).isNotNegative();
+            assertThat(end).as(id).isGreaterThan(start);
+            String field = flat.substring(start, flat.indexOf("</p>", end));
+            assertThat(field).as(id)
+                    .contains("<label for=\"" + id + "\" class=\"form-label mb-0\">" + f[1] + "</label>")
+                    .contains("<span class=\"visually-hidden\">Applies to:</span>")
+                    .contains("scope-agent\">agent</span>").contains("scope-ui\">UI</span>")
+                    .contains("<details class=\"help\" id=\"help-" + id + "\">")
+                    .contains("<summary aria-label=\"Help: " + f[1] + "\">?</summary>")
+                    .contains("id=\"" + id + "\"").contains(f[2]).contains(f[3])
+                    .doesNotContain(" title=");
+            String help = field.replaceAll("(?s).*<div class=\"help-body small\">(.*?)</div>.*", "$1");
+            assertThat(help.replaceAll("<[^>]+>", "").strip()).as(id + " help").isNotEmpty().contains(f[4]);
+        }
+        int purpose = flat.indexOf("sent one by one in batch order, with a pause after each, instead of all at once");
+        int notLimits = flat.indexOf("These are suggestions, not limits.");
+        assertThat(purpose).isPositive();
+        assertThat(notLimits).isGreaterThan(purpose).isLessThan(flat.indexOf("<label for=\"delay-threshold\""));
+        assertThat(flat).contains("You and the agent can each choose another delay or none.");
+        // the visible text stays short: the details are only inside the "?" helps
+        String outsideHelp = flat.replaceAll("<details class=\"help\".*?</details>", "");
+        assertThat(outsideHelp).doesNotContain("Concurrent operations").doesNotContain("vault is locked")
+                .doesNotContain("recommendedFromRuns").doesNotContain("recommendedSeconds");
+        assertLinksToSetting(admin, html, "/settings", "limit-maxConcurrentOperations");
+        assertAnchorLinksResolve(admin, html);
+        assertThat(html.split("action=\"/settings/batches\"", -1)).as("one form").hasSize(2);
+        assertThat(html.split(">Save</button>", -1)).as("one Save button").hasSize(2);
     }
 }

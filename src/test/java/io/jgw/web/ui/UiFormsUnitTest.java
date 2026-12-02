@@ -85,6 +85,89 @@ class UiFormsUnitTest {
         assertThat(max.artifactDownloadTimeoutSeconds()).isEqualTo(3600);
     }
 
+    /**
+     * The scope of every limit, as found in the code paths that read it: the hourly windows, the draft count, the page
+     * size, the log scan and the artifact download time (artifacts.download, logs.download) are read only by agent calls; the timeouts, the concurrency
+     * slots, the log chunk (stage log page), the artifact size and both archive limits (archives in the UI and
+     * batches.download) and the batch size (cart, launch form, templates) also by the UI; the launch confirmation
+     * window only by the UI.
+     */
+    @Test
+    void everyLimitRowHasAScopeAndAHelpText() {
+        Map<String, LimitsForm.Scope> expected = Map.ofEntries(
+                Map.entry("connectTimeoutSeconds", LimitsForm.Scope.BOTH),
+                Map.entry("operationTimeoutSeconds", LimitsForm.Scope.BOTH),
+                Map.entry("triggersPerHour", LimitsForm.Scope.AGENT),
+                Map.entry("stopsPerHour", LimitsForm.Scope.AGENT),
+                Map.entry("maxConcurrentOperations", LimitsForm.Scope.BOTH),
+                Map.entry("maxConcurrentDownloads", LimitsForm.Scope.BOTH),
+                Map.entry("logChunkBytes", LimitsForm.Scope.BOTH),
+                Map.entry("logScanBytes", LimitsForm.Scope.AGENT),
+                Map.entry("artifactMaxBytes", LimitsForm.Scope.BOTH),
+                Map.entry("artifactDownloadTimeoutSeconds", LimitsForm.Scope.AGENT),
+                Map.entry("pageSize", LimitsForm.Scope.AGENT),
+                Map.entry("maxBatchRuns", LimitsForm.Scope.BOTH),
+                Map.entry("draftsPerToken", LimitsForm.Scope.AGENT),
+                Map.entry("archiveMaxBytes", LimitsForm.Scope.BOTH),
+                Map.entry("archiveDownloadTimeoutSeconds", LimitsForm.Scope.BOTH),
+                Map.entry("launchConfirmWindowMinutes", LimitsForm.Scope.UI));
+        List<LimitsForm.Row> all = new java.util.ArrayList<>(LimitsForm.ROWS);
+        all.add(LimitsForm.LAUNCH_WINDOW);
+        assertThat(all).extracting(LimitsForm.Row::name).containsExactlyInAnyOrderElementsOf(expected.keySet());
+        for (LimitsForm.Row row : all) {
+            assertThat(row.scope()).as(row.name()).isEqualTo(expected.get(row.name()));
+            assertThat(row.scope().agent() || row.scope().ui()).as(row.name()).isTrue();
+            assertThat(row.help()).as(row.name()).isNotBlank().doesNotContain("<").doesNotContain("\n");
+        }
+        assertThat(LimitsForm.Scope.AGENT.agent()).isTrue();
+        assertThat(LimitsForm.Scope.AGENT.ui()).isFalse();
+        assertThat(LimitsForm.Scope.UI.agent()).isFalse();
+        assertThat(LimitsForm.Scope.UI.ui()).isTrue();
+        assertThat(LimitsForm.Scope.BOTH.agent()).isTrue();
+        assertThat(LimitsForm.Scope.BOTH.ui()).isTrue();
+        assertThat(LimitsForm.LAUNCH_WINDOW.help()).contains("0 asks for it every time");
+
+        // logs.download (decision D11) is bounded by the artifact limits and takes a download slot
+        for (String name : List.of("artifactMaxBytes", "artifactDownloadTimeoutSeconds", "maxConcurrentDownloads")) {
+            LimitsForm.Row row = all.stream().filter(r -> r.name().equals(name)).findFirst().orElseThrow();
+            assertThat(row.help()).as(name).contains("logs.download").contains("artifacts.download");
+        }
+        assertThat(all.stream().filter(r -> r.name().equals("logChunkBytes")).findFirst().orElseThrow().help())
+                .contains("logs.download is not cut by it");
+
+        LimitsForm.Row drafts = all.stream().filter(r -> r.name().equals("draftsPerToken")).findFirst().orElseThrow();
+        assertThat(drafts.label()).isEqualTo("Unlaunched agent drafts per token");
+        assertThat(drafts.unit()).isEqualTo("drafts");
+        // decision C26: drafts sent for review count against the same limit as the drafts of refused batches
+        assertThat(drafts.help()).contains("batches.create").contains("batches.rerun").contains("batches.draft")
+                .contains("both count here").contains("LIMIT_EXCEEDED and nothing is saved");
+        assertThat(all.stream().filter(r -> r.name().equals("maxBatchRuns")).findFirst().orElseThrow().help())
+                .contains("batches.draft");
+    }
+
+    @Test
+    void aLimitRowCannotExistWithoutScopeOrHelp() {
+        assertThatThrownBy(() -> new LimitsForm.Row("x", "X", "", LimitsForm.Scope.AGENT, " ", 1, 1, 2, 1, l -> 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new LimitsForm.Row("x", "X", "", LimitsForm.Scope.AGENT, null, 1, 1, 2, 1, l -> 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new LimitsForm.Row("x", "X", "", null, "Help.", 1, 1, 2, 1, l -> 0))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void limitsFormNamesTheDraftsLimitWithItsUnitInMessages() {
+        Map<String, String> form = new HashMap<>();
+        for (LimitsForm.Row row : LimitsForm.ROWS) {
+            form.put(row.name(), Long.toString(row.def()));
+        }
+        form.put("draftsPerToken", "101");
+        assertThatThrownBy(() -> LimitsForm.parse(form)).isInstanceOfSatisfying(GatewayException.class, e -> {
+            assertThat(e.field()).isEqualTo("draftsPerToken");
+            assertThat(e.getMessage()).isEqualTo("Unlaunched agent drafts per token must be between 1 and 100 drafts.");
+        });
+    }
+
     @Test
     void limitsFormRejectsOutOfRangeAndNonNumbers() {
         Map<String, String> form = new HashMap<>();

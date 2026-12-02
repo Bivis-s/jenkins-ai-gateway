@@ -17,7 +17,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * The steps that {@code batches.create} and {@code batches.rerun} share (decisions C20, C23): the hourly reservation,
- * the rights check that turns a refused batch into a draft, and the launch with the wait for its start. The runs are
+ * the rights check that turns a refused batch into a draft, and the launch with the wait for its start; and the draft
+ * that {@code batches.draft} saves for review (decision C26). The runs are
  * launched by the same {@link LaunchService} and {@link BatchLauncher} as a launch from the admin UI.
  */
 @Component
@@ -70,6 +71,26 @@ public class AgentLaunches {
      */
     GatewayException saveDraft(LaunchPlan plan, Actor.Agent agent, String field) {
         long number = launches.saveDraftForAgent(plan, agent);
+        recordDraft(number, agent);
+        return new GatewayException(ErrorCode.FORBIDDEN, "Not allowed by the gateway policy; the batch was saved as "
+                + "draft #" + number + ".", field, String.format(DRAFT_HINT_FORMAT, number));
+    }
+
+    /**
+     * Saves a checked plan as a draft sent for review ({@code batches.draft}, decision C26; stored like the draft of
+     * {@link #saveDraft}) and records its number and {@value BatchJournal#DRAFT} document in the call's journal notes.
+     *
+     * @return the draft's batch number
+     * @throws GatewayException {@code LIMIT_EXCEEDED} when the token has too many drafts (nothing saved)
+     */
+    long saveDraftForReview(LaunchPlan plan, Actor.Agent agent) {
+        long number = launches.saveDraftForReview(plan, agent);
+        recordDraft(number, agent);
+        return number;
+    }
+
+    /** The draft's number and document in the journal record of the call. */
+    private void recordDraft(long number, Actor.Agent agent) {
         agent.notes().batch(number);
         try {
             store.batch(number).ifPresent(b -> agent.notes().details(
@@ -77,8 +98,6 @@ public class AgentLaunches {
         } catch (RuntimeException e) {
             // the record of the call is written without details
         }
-        return new GatewayException(ErrorCode.FORBIDDEN, "Not allowed by the gateway policy; the batch was saved as "
-                + "draft #" + number + ".", field, String.format(DRAFT_HINT_FORMAT, number));
     }
 
     /**

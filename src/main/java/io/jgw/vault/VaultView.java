@@ -48,7 +48,8 @@ public record VaultView(long revision, JenkinsView jenkins, List<OperationView> 
 
     /**
      * @param id        catalog id, e.g. {@code builds.trigger}
-     * @param riskClass READ or MUTATE (MUTATE needs a warning in the UI and is enabled only one by one)
+     * @param riskClass READ or MUTATE (MUTATE is shown with a warning in the UI and changed in bulk only
+     *                  together with other MUTATE operations, decision E25)
      * @param summary   one-line catalog summary
      * @param enabled   current state
      */

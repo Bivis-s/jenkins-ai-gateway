@@ -11,6 +11,7 @@ import io.jgw.core.JournalRetention;
 import io.jgw.core.Limits;
 import io.jgw.core.OperationCatalog;
 import io.jgw.core.PolicySnapshot;
+import io.jgw.core.RiskClass;
 import io.jgw.vault.VaultContents.AgentTokenRecord;
 import io.jgw.vault.VaultContents.JenkinsConfig;
 import java.io.ByteArrayInputStream;
@@ -23,6 +24,7 @@ import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
@@ -49,7 +51,9 @@ import org.springframework.stereotype.Service;
  * <p>Order of checks for every mutation: vault unlocked (else {@link GatewayException} VAULT_LOCKED) →
  * re-entry attempt limiter (RATE_LIMITED) → master password ({@link VaultAuthenticationException}, a failure is
  * counted by the re-entry limiter) → revision ({@link VaultConflictException}, HTTP 409) → input validation ({@link GatewayException}
- * INVALID_ARGUMENT with {@code field}) → atomic write. On any failure nothing changes.
+ * INVALID_ARGUMENT with {@code field}) → atomic write. On any failure nothing changes. Confirmations that depend only
+ * on the request ({@code dockerConfirmed}, decision A11; {@code allJobsConfirmed}, decision B8) are checked before all
+ * of these.
  *
  * <p>Arrays passed in (passwords, tokens) are caller-owned; the vault copies what it needs and does not wipe
  * them. Every policy-changing method returns the new revision.
@@ -306,33 +310,30 @@ public class VaultAdminService {
         });
     }
 
-    /** Enables every READ operation; MUTATE operations are left exactly as they are (AGENTS.md §1). */
-    public long enableAllReadOperations(char[] masterPassword, long expectedRevision) {
-        return vault.mutate(masterPassword, expectedRevision, c -> {
-            Set<String> ops = new TreeSet<>(c.policy().enabledOperations());
-            ops.addAll(OperationCatalog.readOperationIds());
-            return withPolicy(c, ops, c.policy().allowlist(), c.policy().limits());
-        });
-    }
-
     /**
-     * Enables or disables several operations in one change (one revision). Enabling refuses MUTATE operations: they
-     * are enabled only one by one, next to their consequence warning (decision E17). Unknown ids are refused.
+     * Enables or disables several operations of one risk class in one change (one revision). Every id must belong to
+     * {@code group}: a list that mixes READ and MUTATE operations, or names an operation of the other class, is
+     * refused, for enabling and disabling alike, so read and mutating operations are never changed in one bulk request
+     * (decision E25, which replaces the "one at a time" rule of E17). Unknown ids and an empty list are refused.
      *
      * @throws GatewayException INVALID_ARGUMENT, field {@code operationIds}
      */
-    public long setOperationsEnabled(char[] masterPassword, long expectedRevision, Collection<String> operationIds,
-                                     boolean enabled) {
+    public long setOperationsEnabled(char[] masterPassword, long expectedRevision, RiskClass group,
+                                     Collection<String> operationIds, boolean enabled) {
         return vault.mutate(masterPassword, expectedRevision, c -> {
+            if (group == null) {
+                throw GatewayException.invalidArgument("operationIds", "Choose read or mutating operations.");
+            }
             if (operationIds == null || operationIds.isEmpty()) {
                 throw GatewayException.invalidArgument("operationIds", "Select at least one operation.");
             }
             for (String id : operationIds) {
                 var d = OperationCatalog.find(id).orElseThrow(() ->
                         GatewayException.invalidArgument("operationIds", "Unknown operation."));
-                if (enabled && d.isMutating()) {
-                    throw GatewayException.invalidArgument("operationIds", "Mutating operation " + id
-                            + " can only be enabled on its own, with its Enable button.");
+                if (d.riskClass() != group) {
+                    throw GatewayException.invalidArgument("operationIds", "Operation " + id + " is not a "
+                            + (group == RiskClass.MUTATE ? "mutating" : "read")
+                            + " operation; read and mutating operations are changed in separate requests.");
                 }
             }
             Set<String> ops = new TreeSet<>(c.policy().enabledOperations());
@@ -353,8 +354,19 @@ public class VaultAdminService {
 
     // ===================================================================================== allowlist
 
-    /** Appends a rule. @throws GatewayException INVALID_ARGUMENT (duplicate pattern, more than 200 rules) */
+    /** {@link #addRule(char[], long, AllowRule, boolean)} without the confirmation: a readable {@code **} is refused. */
     public long addRule(char[] masterPassword, long expectedRevision, AllowRule rule) {
+        return addRule(masterPassword, expectedRevision, rule, false);
+    }
+
+    /**
+     * Appends a rule. A readable {@code **} rule (all jobs) needs {@code allJobsConfirmed} (decision B8); this is
+     * checked first, before the master password, like the Docker confirmation of agent tokens (decision A11).
+     *
+     * @throws GatewayException INVALID_ARGUMENT (field {@code allJobsConfirmed}; duplicate pattern, more than 200 rules)
+     */
+    public long addRule(char[] masterPassword, long expectedRevision, AllowRule rule, boolean allJobsConfirmed) {
+        requireAllJobsConfirmed(rule == null ? List.of() : List.of(rule), allJobsConfirmed);
         return vault.mutate(masterPassword, expectedRevision, c -> {
             requireRule(rule);
             List<AllowRule> rules = new ArrayList<>(c.policy().allowlist().rules());
@@ -363,8 +375,21 @@ public class VaultAdminService {
         });
     }
 
-    /** Replaces the rule with pattern {@code existingPattern} in place (the pattern itself may change). */
+    /** {@link #updateRule(char[], long, String, AllowRule, boolean)} without the confirmation. */
     public long updateRule(char[] masterPassword, long expectedRevision, String existingPattern, AllowRule rule) {
+        return updateRule(masterPassword, expectedRevision, existingPattern, rule, false);
+    }
+
+    /**
+     * Replaces the rule with pattern {@code existingPattern} in place (the pattern itself may change). Saving a readable
+     * {@code **} rule, also unchanged or renamed to {@code **}, needs {@code allJobsConfirmed} (decision B8; checked
+     * first, see {@link #addRule(char[], long, AllowRule, boolean)}).
+     *
+     * @throws GatewayException INVALID_ARGUMENT (field {@code allJobsConfirmed}, {@code pattern}, ...)
+     */
+    public long updateRule(char[] masterPassword, long expectedRevision, String existingPattern, AllowRule rule,
+                           boolean allJobsConfirmed) {
+        requireAllJobsConfirmed(rule == null ? List.of() : List.of(rule), allJobsConfirmed);
         return vault.mutate(masterPassword, expectedRevision, c -> {
             requireRule(rule);
             List<AllowRule> rules = new ArrayList<>(c.policy().allowlist().rules());
@@ -393,12 +418,21 @@ public class VaultAdminService {
      *       merged, so a new rule without them would silently widen what the agent may send.</li>
      * </ul>
      *
+     * A grant never creates or changes the rule {@code **} (decision B8): such a request is refused before the master
+     * password is checked.
+     *
      * @param add     rules to append (patterns not in the allowlist yet)
      * @param replace rules whose pattern is in the allowlist, replacing that rule
-     * @throws GatewayException INVALID_ARGUMENT (nothing to grant, unknown or duplicate pattern, a rule that would
-     *                          remove rights or change constraints, more than 200 rules)
+     * @throws GatewayException INVALID_ARGUMENT (nothing to grant, a {@code **} rule, unknown or duplicate pattern, a
+     *                          rule that would remove rights or change constraints, more than 200 rules)
      */
     public long addRules(char[] masterPassword, long expectedRevision, List<AllowRule> add, List<AllowRule> replace) {
+        for (List<AllowRule> list : Arrays.asList(add, replace)) {
+            if (list != null && list.stream().anyMatch(r -> r != null && r.isAllJobs())) {
+                throw GatewayException.invalidArgument("rules",
+                        "Grant access never creates or changes the rule '**'; edit it on the Job access page.");
+            }
+        }
         return vault.mutate(masterPassword, expectedRevision, c -> {
             List<AllowRule> added = add == null ? List.of() : List.copyOf(add);
             List<AllowRule> replaced = replace == null ? List.of() : List.copyOf(replace);
@@ -436,8 +470,18 @@ public class VaultAdminService {
         return (r.read() || !old.read()) && (r.trigger() || !old.trigger()) && (r.stop() || !old.stop());
     }
 
-    /** Replaces the whole allowlist (at most 200 rules, unique patterns). */
+    /** {@link #replaceRules(char[], long, List, boolean)} without the confirmation. */
     public long replaceRules(char[] masterPassword, long expectedRevision, List<AllowRule> rules) {
+        return replaceRules(masterPassword, expectedRevision, rules, false);
+    }
+
+    /**
+     * Replaces the whole allowlist (at most 200 rules, unique patterns). A list that contains a readable {@code **}
+     * rule needs {@code allJobsConfirmed}, also when that rule is stored unchanged (decision B8; checked first).
+     */
+    public long replaceRules(char[] masterPassword, long expectedRevision, List<AllowRule> rules,
+                             boolean allJobsConfirmed) {
+        requireAllJobsConfirmed(rules == null ? List.of() : rules, allJobsConfirmed);
         return vault.mutate(masterPassword, expectedRevision, c -> {
             if (rules == null) {
                 throw GatewayException.invalidArgument("rules", "Rules are missing.");
@@ -593,6 +637,23 @@ public class VaultAdminService {
 
     private static VaultContents withRules(VaultContents c, List<AllowRule> rules) {
         return withPolicy(c, c.policy().enabledOperations(), Allowlist.of(rules), c.policy().limits());
+    }
+
+    /**
+     * The confirmation for a readable {@code **} rule (decision B8). It depends only on the request, so it runs before
+     * the vault is asked anything (like {@code dockerConfirmed}, decision A11): refusing it reveals nothing and spends
+     * no re-entry attempt. A "Hide" {@code **} (no rights) needs no confirmation.
+     */
+    private static void requireAllJobsConfirmed(List<AllowRule> rules, boolean allJobsConfirmed) {
+        if (allJobsConfirmed) {
+            return;
+        }
+        for (AllowRule r : rules) {
+            if (r != null && r.isAllJobs() && r.read()) {
+                throw GatewayException.invalidArgument("allJobsConfirmed", "The rule '**' gives the agent access to "
+                        + "all Jenkins jobs, now and in the future. Confirm this explicitly to save it.");
+            }
+        }
     }
 
     private static void requireRule(AllowRule rule) {

@@ -11,6 +11,7 @@ import io.jgw.core.Limits;
 import io.jgw.core.LogStream;
 import io.jgw.core.PolicySnapshot;
 import io.jgw.core.SecretLeakDetector;
+import io.jgw.core.TwoPassLog;
 import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -68,7 +69,10 @@ import org.springframework.stereotype.Component;
  *   <li>Logs are complete ({@code consoleText}) and read twice: the first pass only scans for the Jenkins token and
  *       agent tokens and counts the bytes; a log with a secret is skipped ("secret detected", nothing more) and a log
  *       larger than what is left of the archive limit is skipped. The second pass copies exactly the counted bytes
- *       and scans them again; a hit then aborts the download. Artifacts are binary and are not scanned.</li>
+ *       and scans them again; a hit then aborts the download ({@link TwoPassLog}, the same reads as {@code logs.download},
+ *       decision D11). Of a build that Jenkins still reported as running when the log was opened, the last bytes are
+ *       scanned but not counted, so the file ends before a secret the build may be printing (decision D12); the admin
+ *       UI and the agent get the same archive. Artifacts are binary and are not scanned.</li>
  *   <li>The whole download is bounded by the archive time limit and, for the admin UI, takes one download slot of
  *       the shared concurrency limits (an agent call holds its slot in the API pipeline). A vault lock cancels it.</li>
  * </ul>
@@ -636,10 +640,7 @@ public class ArchiveService {
                 return;
             }
             long remaining = limits.archiveMaxBytes() - bytes;
-            // pass 1: scan and count, nothing is written
-            long counted = 0;
-            boolean secret = false;
-            boolean tooLarge = false;
+            // pass 1: scan and count, nothing is written (TwoPassLog, shared with logs.download)
             checkActive();
             LogStream first;
             try {
@@ -648,35 +649,25 @@ public class ArchiveService {
                 openFailed(e, r, name, true);
                 return;
             }
+            TwoPassLog.Count count;
             try (first) {
-                SecretLeakDetector.Scanner scanner = call.leakDetector().newScanner();
-                int n;
-                while ((n = first.body().read(buf)) != -1) {
-                    if (scanner.feed(buf, 0, n)) {
-                        secret = true;
-                        break;
-                    }
-                    counted += n;
-                    if (counted > remaining) {
-                        tooLarge = true;
-                        break;
-                    }
-                }
-            } catch (LogStream.SecretFound e) {
-                secret = true;
+                // of a running build the end is held back (decision D12): the file ends before a secret being written
+                int holdBack = first.live() ? call.leakDetector().holdBackBytes() : 0;
+                count = TwoPassLog.count(first.body(), call.leakDetector().newScanner(), remaining, holdBack, buf);
             } catch (IOException e) {
                 requireStillActive();
                 skip(name, ArchiveResult.SkipReason.ERROR);
                 return;
             }
-            if (secret) {
+            if (count.outcome() == TwoPassLog.Outcome.SECRET) {
                 skip(name, ArchiveResult.SkipReason.SECRET);
                 return;
             }
-            if (tooLarge) {
+            if (count.outcome() == TwoPassLog.Outcome.TOO_LARGE) {
                 skip(name, ArchiveResult.SkipReason.ARCHIVE_LIMIT);
                 return;
             }
+            long counted = count.bytes();
             if (counted == 0) {
                 begin(name);
                 end(name, 0);
@@ -693,17 +684,7 @@ public class ArchiveService {
             }
             try (second) {
                 begin(name);
-                SecretLeakDetector.Scanner scanner = call.leakDetector().newScanner();
-                long copied = 0;
-                int n;
-                while (copied < counted
-                        && (n = second.body().read(buf, 0, (int) Math.min(buf.length, counted - copied))) != -1) {
-                    if (scanner.feed(buf, 0, n)) {
-                        throw secretAbort();
-                    }
-                    zip.write(buf, 0, n);
-                    copied += n;
-                }
+                long copied = TwoPassLog.copy(second.body(), counted, call.leakDetector().newScanner(), zip, buf);
                 end(name, copied);
             } catch (LogStream.SecretFound e) {
                 throw secretAbort();
@@ -716,7 +697,7 @@ public class ArchiveService {
         }
 
         private Abort secretAbort() {
-            return new Abort(ErrorCode.UPSTREAM_ERROR, "A log changed between the two reads and contained a secret.");
+            return new Abort(ErrorCode.UPSTREAM_ERROR, ArchiveResult.SECRET_ABORT_REASON);
         }
 
         // -------------------------------------------------------------------------------------------- artifact

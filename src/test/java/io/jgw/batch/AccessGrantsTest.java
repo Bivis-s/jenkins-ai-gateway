@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Proposals of "Grant access" (decision H11): what is proposed is exactly what will be stored, a new rule never drops
  * the constraints or rights of the rule that decides today, and a folder rule is offered only when it really gives
- * every job the needed rights.
+ * every job the needed rights. A grant of trigger includes stop (decision H25); a read-only grant never adds it.
  */
 class AccessGrantsTest {
 
@@ -56,7 +56,8 @@ class AccessGrantsTest {
         AccessGrants.Option exact = AccessGrants.propose(a, List.of(need("team/app", true)), null, false)
                 .option(AccessGrants.EXACT).orElseThrow();
         assertThat(exact.add()).isEmpty();
-        assertThat(exact.replace()).containsExactly(new AllowRule("team/app", true, true, false, ENV_DEV, "n"));
+        assertThat(exact.replace()).as("stop is granted with trigger (H25)")
+                .containsExactly(new AllowRule("team/app", true, true, true, ENV_DEV, "n"));
         assertThat(exact.replaces(exact.replace().getFirst())).isTrue();
     }
 
@@ -66,7 +67,7 @@ class AccessGrantsTest {
         AccessGrants.Proposal p = AccessGrants.propose(a, List.of(need("team/web/app", true), need("team/web/api", true)),
                 index("team", "team/web", "team/web/app", "team/web/api", "team/web/docs", "team/other"), false);
         AccessGrants.Option prefix = p.option(AccessGrants.PREFIX).orElseThrow();
-        assertThat(prefix.add()).containsExactly(new AllowRule("team/web/**", true, true, false, ENV_DEV, "team"));
+        assertThat(prefix.add()).containsExactly(new AllowRule("team/web/**", true, true, true, ENV_DEV, "team"));
         assertThat(prefix.otherItems()).isEqualTo(1); // team/web/docs
         assertThat(prefix.atLeast()).isFalse();
         AccessGrants.Proposal truncated = AccessGrants.propose(a, List.of(need("team/web/app", true)),
@@ -96,7 +97,59 @@ class AccessGrantsTest {
         AccessGrants.Option prefix = AccessGrants.propose(a, List.of(need("team/app", true)), null, false)
                 .option(AccessGrants.PREFIX).orElseThrow();
         assertThat(prefix.add()).isEmpty();
-        assertThat(prefix.replace()).containsExactly(new AllowRule("team/**", true, true, false, ENV_DEV, "n"));
+        assertThat(prefix.replace()).containsExactly(new AllowRule("team/**", true, true, true, ENV_DEV, "n"));
+    }
+
+    @Test
+    void aTriggerGrantWithoutADecidingRuleAddsReadTriggerAndStop() {
+        AccessGrants.Proposal p = AccessGrants.propose(Allowlist.empty(), List.of(need("team/web/app", true),
+                need("team/web/api", true)), null, false);
+        assertThat(p.missing()).extracting(AccessGrants.Need::rights).containsOnly("read + trigger + stop");
+        assertThat(p.option(AccessGrants.EXACT).orElseThrow().add()).containsExactly(
+                AllowRule.of("team/web/app", true, true, true), AllowRule.of("team/web/api", true, true, true));
+        assertThat(p.option(AccessGrants.PREFIX).orElseThrow().add())
+                .containsExactly(AllowRule.of("team/web/**", true, true, true));
+    }
+
+    @Test
+    void aReadGrantNeverAddsTriggerOrStop() {
+        AccessGrants.Proposal p = AccessGrants.propose(Allowlist.empty(), List.of(need("team/web/app", false),
+                need("team/web/api", false)), null, false);
+        assertThat(p.missing()).extracting(AccessGrants.Need::rights).containsOnly("read");
+        assertThat(p.option(AccessGrants.EXACT).orElseThrow().add()).containsExactly(
+                AllowRule.of("team/web/app", true, false, false), AllowRule.of("team/web/api", true, false, false));
+        assertThat(p.option(AccessGrants.PREFIX).orElseThrow().add())
+                .containsExactly(AllowRule.of("team/web/**", true, false, false));
+        AccessGrants.Proposal exact = AccessGrants.propose(Allowlist.of(List.of(AllowRule.exclude("team/web/app"))),
+                List.of(need("team/web/app", false)), null, false);
+        assertThat(exact.option(AccessGrants.EXACT).orElseThrow().replace())
+                .containsExactly(AllowRule.of("team/web/app", true, false, false));
+        AccessGrants.Proposal prefix = AccessGrants.propose(Allowlist.of(List.of(AllowRule.exclude("team/web/**"))),
+                List.of(need("team/web/app", false)), null, false);
+        assertThat(prefix.option(AccessGrants.PREFIX).orElseThrow().replace())
+                .containsExactly(AllowRule.of("team/web/**", true, false, false));
+    }
+
+    @Test
+    void aJobThatCanBeTriggeredButNotStoppedIsNotMissing() {
+        Allowlist a = Allowlist.of(List.of(AllowRule.of("team/app", true, true, false)));
+        AccessGrants.Proposal p = AccessGrants.propose(a, List.of(need("team/app", true)), null, false);
+        assertThat(p.missing()).isEmpty();
+        assertThat(p.options()).isEmpty();
+    }
+
+    @Test
+    void aRuleCopiedFromTheDecidingRuleKeepsItsConstraintsAndGetsStop() {
+        Allowlist a = Allowlist.of(List.of(new AllowRule("team/**", true, false, false, ENV_DEV, "team note")));
+        AccessGrants.Option exact = AccessGrants.propose(a, List.of(need("team/app", true)), null, false)
+                .option(AccessGrants.EXACT).orElseThrow();
+        assertThat(exact.add()).containsExactly(new AllowRule("team/app", true, true, true, ENV_DEV, "team note"));
+        Allowlist trigger = Allowlist.of(List.of(new AllowRule("team/**", true, true, false, ENV_DEV, "team note"),
+                AllowRule.exclude("team/app")));
+        AccessGrants.Option read = AccessGrants.propose(trigger, List.of(need("team/app", false)), null, false)
+                .option(AccessGrants.EXACT).orElseThrow();
+        assertThat(read.replace()).as("a read grant widens the exclusion to read only")
+                .containsExactly(AllowRule.of("team/app", true, false, false));
     }
 
     @Test
@@ -119,6 +172,11 @@ class AccessGrantsTest {
                 List.of(need("team/app", true)), null, false).option(AccessGrants.EXACT).orElseThrow().key();
         assertThat(k1).isNotEqualTo(k2).isNotEqualTo(k3).hasSize(32);
         assertThat(k2).isNotEqualTo(k3);
+        AllowRule withStop = AllowRule.of("team/app", true, true, true);
+        AllowRule withoutStop = AllowRule.of("team/app", true, true, false);
+        assertThat(AccessGrants.key(AccessGrants.EXACT, List.of(withStop), List.of()))
+                .as("the fingerprint covers the stop flag")
+                .isNotEqualTo(AccessGrants.key(AccessGrants.EXACT, List.of(withoutStop), List.of()));
     }
 
     @Test

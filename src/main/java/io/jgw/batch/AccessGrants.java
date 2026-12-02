@@ -33,6 +33,11 @@ import java.util.Set;
  *       about is shown.</li>
  * </ul>
  * Rights are never merged between rules: what is shown is exactly what will be stored.
+ *
+ * <p>A grant of trigger includes stop (decision H25): every rule an option adds or widens for a trigger need gets read,
+ * trigger and stop, so that the agent can stop what it starts. A read-only need never adds trigger or stop. What counts
+ * as missing is unchanged: read, and trigger when needed; a job that the agent can already trigger but not stop is not
+ * missing.
  */
 public final class AccessGrants {
 
@@ -55,9 +60,12 @@ public final class AccessGrants {
             Objects.requireNonNull(job, "job");
         }
 
-        /** "read" or "read + trigger". */
+        /**
+         * The rights a grant gives for this need: "read", or "read + trigger + stop" (stop is granted with trigger,
+         * decision H25; only read and trigger count as missing).
+         */
         public String rights() {
-            return trigger ? "read + trigger" : "read";
+            return trigger ? "read + trigger + stop" : "read";
         }
     }
 
@@ -251,14 +259,18 @@ public final class AccessGrants {
 
     private static AllowRule rule(String pattern, boolean trigger, Optional<AllowRule> from) {
         if (from.isEmpty()) {
-            return new AllowRule(pattern, true, trigger, false, Map.of(), "");
+            return new AllowRule(pattern, true, trigger, trigger, Map.of(), "");
         }
         AllowRule f = from.get();
-        return new AllowRule(pattern, true, trigger || f.trigger(), f.stop(), f.parameterConstraints(), f.note());
+        // stop is granted with trigger (decision H25)
+        return new AllowRule(pattern, true, trigger || f.trigger(), f.stop() || trigger, f.parameterConstraints(),
+                f.note());
     }
 
     private static AllowRule widen(AllowRule r, boolean trigger) {
-        return new AllowRule(r.pattern(), true, r.trigger() || trigger, r.stop(), r.parameterConstraints(), r.note());
+        // stop is granted with trigger (decision H25)
+        return new AllowRule(r.pattern(), true, r.trigger() || trigger, r.stop() || trigger, r.parameterConstraints(),
+                r.note());
     }
 
     private static String overrides(AllowRule exclusion) {

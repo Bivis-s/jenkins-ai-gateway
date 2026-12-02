@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 import io.jgw.core.AllowRule;
+import io.jgw.core.RiskClass;
 import io.jgw.vault.VaultView;
 import java.util.List;
 import java.util.Optional;
@@ -159,8 +160,8 @@ class UiJobAccessTest extends UiTestBase {
                 .param("constraints", "ENV=dev").param("revision", Long.toString(revision()))
                 .param("masterPassword", PASSWORD)).andReturn();
         assertThat(r.getResponse().getStatus()).as(body(r)).isEqualTo(302);
-        assertThat(rule(pattern).orElseThrow()).isEqualTo(new AllowRule(pattern, true, true, false,
-                java.util.Map.of("ENV", List.of("dev")), ""));
+        assertThat(rule(pattern).orElseThrow()).as("trigger without stop is still stored as ticked (H25: browser default only)")
+                .isEqualTo(new AllowRule(pattern, true, true, false, java.util.Map.of("ENV", List.of("dev")), ""));
         // trigger without read is still refused by the rule itself
         MvcResult noRead = mvc.perform(add(folder + "/x/**").param("access", "allow").param("trigger", "true")
                 .param("revision", Long.toString(revision())).param("masterPassword", PASSWORD)).andReturn();
@@ -252,7 +253,7 @@ class UiJobAccessTest extends UiTestBase {
         assertThat(flat(off)).contains("id=\"read-note\"><a href=\"/agent/operations\">no operation that reads jobs is enabled</a>");
 
         vault.setOperationEnabled(PASSWORD.toCharArray(), revision(), "builds.trigger", true);
-        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), List.of("jobs.list"), true);
+        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), RiskClass.READ, List.of("jobs.list"), true);
         String on = page(admin, "/agent/access");
         assertThat(on).doesNotContain("builds.trigger is disabled").doesNotContain("id=\"read-note\"")
                 .contains("builds.stop is disabled");
@@ -270,5 +271,23 @@ class UiJobAccessTest extends UiTestBase {
         assertThat(html).contains("id=\"rule-rights\" data-rule-rights").doesNotContain("data-rule-rights hidden");
         MvcResult js = mvc.perform(get("/js/app.js")).andReturn();
         assertThat(body(js)).contains("[data-rule-rights]").contains("input[name=\"access\"][value=\"hide\"]:checked");
+    }
+
+    @Test
+    void tickingStartAlsoTicksStopInTheBrowserOnly() throws Exception {
+        String html = flat(page(admin, "/agent/access"));
+        assertThat(html).containsPattern("id=\"trigger\" name=\"trigger\" value=\"true\"[^>]*data-also-check=\"stop\"")
+                .contains("id=\"stop-with-trigger-hint\"")
+                .contains("Stop is ticked together with Start; untick it if the agent must not stop builds.");
+        // the hint is visible, not behind a "?"
+        assertThat(flat(withoutDetails(page(admin, "/agent/access")))).contains("id=\"stop-with-trigger-hint\"");
+        MvcResult js = mvc.perform(get("/js/app.js")).andReturn();
+        assertThat(body(js)).contains("data-also-check");
+        // an existing trigger-without-stop rule opens unchanged (the script acts only on a change by the user)
+        String pattern = folder + "/app";
+        vault.addRule(PASSWORD.toCharArray(), revision(), AllowRule.of(pattern, true, true, false));
+        String edit = flat(page(admin, "/agent/access/edit?pattern=" + pattern));
+        assertThat(edit).containsPattern("id=\"trigger\" name=\"trigger\" value=\"true\"[^>]* checked=\"checked\">")
+                .contains("id=\"stop\" name=\"stop\" value=\"true\">");
     }
 }

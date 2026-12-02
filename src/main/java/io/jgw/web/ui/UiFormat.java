@@ -91,6 +91,45 @@ public final class UiFormat {
     }
 
     /**
+     * Text with every character that cannot be seen, or that changes how its neighbours are shown, written out as
+     * {@code <U+202E>}: control characters other than line feed and tab, format characters (direction overrides and
+     * isolates, zero-width characters, the byte order mark), line and paragraph separators, lone surrogates and
+     * unassigned or private-use characters. For values a person reviews before they are sent, such as the parameter
+     * values of an agent's draft: what is shown must be what is sent.
+     */
+    public String visible(String text) {
+        if (text == null) {
+            return "";
+        }
+        StringBuilder out = null;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            int n = Character.charCount(cp);
+            if (hidden(cp)) {
+                if (out == null) {
+                    out = new StringBuilder(text.length() + 16).append(text, 0, i);
+                }
+                out.append("<U+").append(String.format(Locale.ROOT, "%04X", cp)).append('>');
+            } else if (out != null) {
+                out.appendCodePoint(cp);
+            }
+            i += n;
+        }
+        return out == null ? text : out.toString();
+    }
+
+    private static boolean hidden(int cp) {
+        if (cp == '\n' || cp == '\t') {
+            return false;
+        }
+        return switch (Character.getType(cp)) {
+            case Character.CONTROL, Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR,
+                 Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED -> true;
+            default -> false;
+        };
+    }
+
+    /**
      * A {@link UiMessage} as it is, any other message as a plain one ({@code null} as an empty one), for
      * {@code fragments/layout :: message(m)}.
      */

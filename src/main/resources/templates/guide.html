@@ -4,7 +4,8 @@
 <body>
 <nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
 <main class="container">
-    <h1 class="h3 mb-3">Agent guide</h1>
+    <h1 class="h3 mb-3">Agent</h1>
+    <ul th:replace="~{fragments/layout :: agentTabs('guide')}"></ul>
 
     <section class="mb-4">
         <h2 class="h5">Snippet for CLAUDE.md</h2>

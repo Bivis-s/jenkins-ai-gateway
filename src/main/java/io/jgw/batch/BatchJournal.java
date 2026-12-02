@@ -46,7 +46,10 @@ public class BatchJournal {
     public static final String DELETE = "batch.delete";
     /** Operation name of an archive download from the admin UI. */
     public static final String DOWNLOAD = "batch.download";
-    /** Event name of a draft saved for an agent (in the document of the agent's {@code batches.create} record). */
+    /**
+     * Event name of a draft saved for an agent (in the document of the agent's {@code batches.create},
+     * {@code batches.rerun} or {@code batches.draft} record).
+     */
     public static final String DRAFT = "batch.draft";
     /**
      * Operation name of a later send of a batch with a delay between its runs: one run sent (or not sent, with the
@@ -260,7 +263,7 @@ public class BatchJournal {
         d.put("batch", b.number());
         d.put("name", b.name());
         d.put("source", b.source());
-        d.put("confirmedBy", b.confirmedBy());
+        d.put("confirmedBy", b.launchConfirmation());
         if (b.delaySeconds() != null) {
             d.put("delaySeconds", b.delaySeconds());
         }
@@ -382,6 +385,9 @@ public class BatchJournal {
         d.put("batch", b.number());
         d.put("name", b.name());
         d.put("source", b.source());
+        if (b.isForReview()) {
+            d.put("forReview", true); // sent for review with batches.draft (decision C26), not refused (C23)
+        }
         if (b.rerunOf() != null) {
             d.put("rerunOf", b.rerunOf());
             d.put("rerunKind", b.rerunKind() == null ? null : b.rerunKind().label());

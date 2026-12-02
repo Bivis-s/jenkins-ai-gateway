@@ -4,7 +4,9 @@
 <body>
 <nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
 <main class="container">
-    <h1 class="h3 mb-3">Edit rule <span class="mono" th:text="${existingPattern}">a/b</span></h1>
+    <h1 class="h3 mb-3">Agent</h1>
+    <ul th:replace="~{fragments/layout :: agentTabs('access')}"></ul>
+    <h2 class="h4 mb-3">Edit rule <span class="mono" th:text="${existingPattern}">a/b</span></h2>
     <div th:replace="~{fragments/layout :: alerts}"></div>
     <p id="access-intro">The agent sees no job until a rule allows it. A rule says <strong>which jobs</strong> and
         <strong>what the agent may do with them</strong>.</p>

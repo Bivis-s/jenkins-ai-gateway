@@ -2,7 +2,7 @@ package io.jgw.batch;
 
 import io.jgw.core.JobName;
 import java.time.Instant;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -63,10 +63,10 @@ public record DriftReport(long sourceBatch, Instant sourceStarted, List<DriftChe
         return runs.stream().filter(r -> !r.unchanged()).map(DriftCheck.RunDrift::job).distinct().toList();
     }
 
-    /** "3 changes in Jenkins since batch #41 (2026-11-20 14:02)", in the given time zone. */
-    public String summary(ZoneId zone) {
+    /** "3 changes in Jenkins since batch #41 (2026-11-20 14:02 UTC)": the time in UTC, like every time in the UI. */
+    public String summary() {
         int n = changeCount();
         return n + (n == 1 ? " change" : " changes") + " in Jenkins since batch #" + sourceBatch + " ("
-                + TIME.format(sourceStarted.atZone(zone)) + ")";
+                + TIME.format(sourceStarted.atZone(ZoneOffset.UTC)) + " UTC)";
     }
 }

@@ -8,7 +8,7 @@ import io.jgw.core.OperationResult;
 import java.util.Objects;
 
 /**
- * Common frame of the 14 operation handlers: opens a {@link JenkinsSession}, runs the operation, scans the
+ * Common frame of the 15 operation handlers: opens a {@link JenkinsSession}, runs the operation, scans the
  * final JSON result for secrets (in addition to the scan of every upstream body, this also covers text that
  * only became visible after JSON unescaping), and converts unexpected runtime failures into a safe
  * {@code UPSTREAM_ERROR} (the cause is kept but never shown).

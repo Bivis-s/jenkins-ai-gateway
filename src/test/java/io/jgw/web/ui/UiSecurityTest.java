@@ -119,25 +119,32 @@ class UiSecurityTest extends UiTestBase {
         assertThat(view()).isEqualTo(before);
     }
 
+    /**
+     * Decision E26: there is no "Enable all read operations" endpoint; a POST to its former path changes nothing. The
+     * read section's bulk form with every read operation ticked does the same and leaves mutating operations off.
+     */
     @Test
-    void enableAllReadLeavesMutatingOperationsOffAndIsJournaledByThePolicyFlow() throws Exception {
+    void enableAllReadIsGoneAndTheReadBulkFormLeavesMutatingOperationsOff() throws Exception {
         ensureFixtures();
         MockHttpSession admin = adminSession();
-        for (String id : List.of("builds.trigger", "builds.stop")) {
-            if (isEnabled(id)) {
-                vault.setOperationEnabled(PASSWORD.toCharArray(), revision(), id, false);
-            }
-        }
-        MvcResult r = mvc.perform(post("/agent/operations/enable-read").session(admin).with(csrf())
+        vault.disableAllOperations(PASSWORD.toCharArray(), revision());
+        VaultView before = view();
+        MvcResult gone = mvc.perform(post("/agent/operations/enable-read").session(admin).with(csrf())
+                .param("revision", Long.toString(before.revision())).param("masterPassword", PASSWORD)).andReturn();
+        assertThat(gone.getResponse().getStatus()).isIn(404, 405);
+        assertThat(view()).isEqualTo(before);
+
+        List<String> reads = before.operations().stream().filter(op -> op.riskClass() == RiskClass.READ)
+                .map(VaultView.OperationView::id).toList();
+        MvcResult r = mvc.perform(post("/agent/operations/bulk").session(admin).with(csrf())
+                .param("operationIds", reads.toArray(String[]::new)).param("group", "READ").param("enabled", "true")
                 .param("revision", Long.toString(revision())).param("masterPassword", PASSWORD)).andReturn();
         assertThat(r.getResponse().getStatus()).isEqualTo(302);
         assertThat(r.getResponse().getRedirectedUrl()).isEqualTo("/agent/operations");
+        assertThat(revision()).as("one change").isEqualTo(before.revision() + 1);
         for (VaultView.OperationView op : view().operations()) {
             assertThat(op.enabled()).as(op.id()).isEqualTo(op.riskClass() == RiskClass.READ);
         }
-        // the flash message is shown once after the redirect
-        MvcResult follow = mvc.perform(get("/agent/operations").session(admin).flashAttrs(r.getFlashMap())).andReturn();
-        assertThat(body(follow)).contains("All read operations enabled");
         // a mutating operation is enabled individually
         MvcResult one = mvc.perform(post("/agent/operations/toggle").session(admin).with(csrf()).param("operationId", "builds.stop")
                 .param("enabled", "true").param("revision", Long.toString(revision())).param("masterPassword", PASSWORD))
@@ -162,7 +169,7 @@ class UiSecurityTest extends UiTestBase {
             assertThat(r.getRequest().getSession(false)).as(path).isNull();
         }
         VaultView before = view();
-        MvcResult post = mvc.perform(post("/agent/operations/enable-read").header("Authorization", "Bearer " + token.plaintext())
+        MvcResult post = mvc.perform(post("/agent/operations/disable-all").header("Authorization", "Bearer " + token.plaintext())
                 .with(csrf()).param("revision", Long.toString(before.revision())).param("masterPassword", PASSWORD)).andReturn();
         assertThat(post.getResponse().getStatus()).isEqualTo(302);
         assertThat(view()).isEqualTo(before);
@@ -362,7 +369,7 @@ class UiSecurityTest extends UiTestBase {
 
     /** The former POST paths of those screens: removed without redirects. */
     static final List<String> OLD_POST_PATHS = List.of("/jenkins", "/jenkins/test", "/jenkins/browser-url",
-            "/operations/toggle", "/operations/enable-read", "/operations/bulk", "/operations/disable-all", "/jobs/add",
+            "/operations/toggle", "/operations/bulk", "/operations/disable-all", "/jobs/add",
             "/jobs/update", "/jobs/delete", "/jobs/grant", "/tokens/create", "/tokens/revoke");
 
     /** The current path of a former POST path. */
@@ -429,7 +436,7 @@ class UiSecurityTest extends UiTestBase {
         assertThat(tokens).contains("<details class=\"menu nav-menu\" id=\"nav-agent\">")
                 .contains("<summary class=\"nav-link active\">Agent ▾</summary>")
                 .contains("<summary class=\"nav-link\">Settings ▾</summary>")
-                .contains("<a href=\"/agent/tokens\" class=\"active\">Tokens</a>")
+                .contains("<a aria-current=\"page\" href=\"/agent/tokens\" class=\"active\">Tokens</a>")
                 .contains("href=\"/agent/operations\">Operations</a>").contains("href=\"/agent/access\">Job access</a>")
                 .contains("href=\"/agent/guide\">Guide</a>").contains("href=\"/settings/jenkins\">Jenkins connection</a>")
                 .doesNotContain("href=\"/jobs\"").doesNotContain("href=\"/tokens\"")
@@ -438,11 +445,11 @@ class UiSecurityTest extends UiTestBase {
         String jenkins = page(admin, "/settings/jenkins");
         assertThat(jenkins).contains("<summary class=\"nav-link active\">Settings ▾</summary>")
                 .contains("<summary class=\"nav-link\">Agent ▾</summary>")
-                .contains("<a class=\"nav-link active\" href=\"/settings/jenkins\">Jenkins connection</a>")
+                .contains("<a class=\"nav-link active\" aria-current=\"page\" href=\"/settings/jenkins\">Jenkins connection</a>")
                 .contains("action=\"/settings/jenkins\"").contains("action=\"/settings/jenkins/browser-url\"");
         assertCspClean(jenkins, "/settings/jenkins");
-        assertThat(page(admin, "/agent/access")).contains("<h1 class=\"h3 mb-3\">Job access</h1>")
-                .contains("<a href=\"/agent/access\" class=\"active\">Job access</a>")
+        assertThat(page(admin, "/agent/access")).contains("<h1 class=\"h3 mb-3\">Agent</h1>")
+                .contains("<a aria-current=\"page\" href=\"/agent/access\" class=\"active\">Job access</a>")
                 .contains("action=\"/agent/access/add\"");
         assertThat(page(admin, "/settings")).contains("<summary class=\"nav-link active\">Settings ▾</summary>")
                 .contains("<a class=\"nav-link\" href=\"/settings/jenkins\">Jenkins connection</a>");

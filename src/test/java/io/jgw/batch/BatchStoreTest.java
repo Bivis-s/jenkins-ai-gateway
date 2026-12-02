@@ -417,6 +417,43 @@ class BatchStoreTest {
                 .as("a draft is launched once").isInstanceOf(IllegalStateException.class);
     }
 
+    @Test
+    void theDraftLimitOfATokenHoldsUnderConcurrentInserts() throws Exception {
+        store.insertBatch(draft("other", "tok-2"), List.of(draftRun("team/app")));
+        store.insertBatch(draft("first", TOKEN_ID), List.of(draftRun("team/app")));
+        int max = 3;
+        int callers = 16;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(callers);
+        try {
+            java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<java.util.OptionalLong>> results = new java.util.ArrayList<>();
+            for (int i = 0; i < callers; i++) {
+                String name = "d" + i;
+                results.add(pool.submit(() -> {
+                    go.await();
+                    return store.insertDraft(draft(name, TOKEN_ID), List.of(draftRun("team/app")), max);
+                }));
+            }
+            go.countDown();
+            int saved = 0;
+            for (var r : results) {
+                saved += r.get(30, java.util.concurrent.TimeUnit.SECONDS).isPresent() ? 1 : 0;
+            }
+            assertThat(saved).as("only the room left under the limit").isEqualTo(max - 1);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(store.countDrafts(TOKEN_ID)).isEqualTo(max);
+        assertThat(store.countDrafts("tok-2")).as("other tokens do not count").isEqualTo(1);
+        assertThat(store.insertDraft(draft("late", "tok-2"), List.of(draftRun("team/app")), max)).isPresent();
+        assertThatThrownBy(() -> store.insertDraft(launchedLikeDraft(), List.of(draftRun("team/app")), max))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static NewBatch launchedLikeDraft() {
+        return new NewBatch("ui draft", "ui", null, BatchStatus.DRAFT, T0, null, null, null, null, null, null);
+    }
+
     /** Decision H15: every write of the store reseals what it changed; the batch authenticates after each one. */
     @Test
     void theWholeLifecycleAuthenticatesAfterEveryUpdate() {

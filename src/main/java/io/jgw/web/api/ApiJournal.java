@@ -224,9 +224,17 @@ public final class ApiJournal {
         }
     }
 
+    /** Sets what removes gateway secrets from an entry before it is written (decision C29); none by default. */
+    public ApiJournal redactWith(java.util.function.UnaryOperator<JournalEntry> redaction) {
+        this.redaction = java.util.Objects.requireNonNull(redaction, "redaction");
+        return this;
+    }
+
+    private volatile java.util.function.UnaryOperator<JournalEntry> redaction = java.util.function.UnaryOperator.identity();
+
     private void write(JournalEntry entry) {
         try {
-            recorder.get().record(entry);
+            recorder.get().record(redaction.apply(entry));
         } catch (RuntimeException e) {
             // Never log the entry (it may hold trigger parameters) or the exception message.
             log.warn("Journal write failed for request {} ({})", entry.requestId(), e.getClass().getName());

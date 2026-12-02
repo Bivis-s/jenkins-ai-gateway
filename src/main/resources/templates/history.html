@@ -102,8 +102,10 @@
                                   th:text="${labels[r.operation()]}">label</span></td>
                         <td class="mono text-break-all" th:text="${r.job()}">job</td>
                         <td th:text="${r.build()}">1</td>
-                        <td><a th:if="${r.batch() != null}" th:href="@{/batches/{n}(n=${r.batch()})}"
-                               th:text="'#' + ${r.batch()}">#1</a></td>
+                        <td th:with="gone=${r.batch() != null and goneBatches != null and goneBatches.contains(r.batch())}"><a
+                                th:if="${r.batch() != null and !gone}" th:href="@{/batches/{n}(n=${r.batch()})}"
+                                th:text="'#' + ${r.batch()}">#1</a><span th:if="${gone}" class="text-muted"
+                                title="This batch was deleted from the history" th:text="'#' + ${r.batch()} + ' (deleted)'">#1 (deleted)</span></td>
                         <td><span class="badge" th:classappend="${r.status() == 'OK'} ? 'text-bg-success' : 'text-bg-danger'"
                                   th:text="${r.status()}">OK</span></td>
                         <td th:text="${r.durationMs()}">0</td>

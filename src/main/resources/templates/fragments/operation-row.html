@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!--/* One operation on the Operations screen. Its checkbox belongs to the bulk form of its own section (bulkForm), so a
+     bulk request never mixes read and mutating operations (decision E25; the vault refuses a mix as well). The id
+     op-<operation id> is a link target of UI messages (AGENTS.md section 8) and must not change. */-->
+<body>
+<div th:fragment="row(op, bulkForm)" class="list-group-item" th:id="'op-' + ${op.id()}">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div class="d-flex gap-2 op-row-main">
+            <input type="checkbox" class="form-check-input mt-1" name="operationIds" th:form="${bulkForm}"
+                   th:value="${op.id()}" th:id="'sel-' + ${op.id()}" th:checked="${selected.contains(op.id())}"
+                   th:attr="aria-label='Select ' + ${op.id()},data-confirm-line=${op.id()} + ': ' + ${op.summary()}">
+            <div class="op-row-text">
+                <label class="fw-semibold mono text-break-all" th:for="'sel-' + ${op.id()}" th:text="${op.id()}">jobs.list</label>
+                <span th:if="${op.mutating()}" class="badge text-bg-danger ms-1">mutating</span>
+                <span th:unless="${op.mutating()}" class="badge text-bg-secondary ms-1">read</span>
+                <span th:if="${op.enabled()}" class="badge text-bg-success ms-1">enabled</span>
+                <span th:unless="${op.enabled()}" class="badge text-bg-light border ms-1">disabled</span>
+                <div class="text-prose" th:text="${op.summary()}">summary</div>
+                <div class="small text-muted mono text-break-all" th:text="${op.route()}">GET /api/v1/jobs</div>
+            </div>
+        </div>
+        <form method="post" th:action="@{/agent/operations/toggle}" autocomplete="off">
+            <input type="hidden" name="operationId" th:value="${op.id()}">
+            <input type="hidden" name="enabled" th:value="${!op.enabled()}">
+            <button type="submit" class="btn btn-sm"
+                    th:classappend="${op.enabled()} ? 'btn-outline-secondary' : (${op.mutating()} ? 'btn-danger' : 'btn-primary')"
+                    th:text="${op.enabled()} ? 'Disable' : 'Enable'">Enable</button>
+            <div th:if="${error != null and errorForm == 'op:' + op.id()}" class="text-danger small" th:text="${error.message()}">error</div>
+            <div th:replace="~{fragments/layout :: confirm(${revision}, 'op:' + ${op.id()})}"></div>
+        </form>
+    </div>
+    <div th:if="${op.warning() != null}" class="alert alert-warning small py-2 mt-2 mb-2 text-prose" th:text="${op.warning()}">Warning</div>
+    <details class="mt-1">
+        <summary class="small">Description</summary>
+        <pre class="description mt-1" th:text="${op.description()}">description</pre>
+    </details>
+</div>
+</body>
+</html>

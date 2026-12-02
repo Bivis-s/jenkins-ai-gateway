@@ -18,7 +18,10 @@ import java.time.Instant;
  * @param rerunKind     kind of rerun, else {@code null}
  * @param templateId    template the batch was launched from (it may since have been deleted), else {@code null}
  * @param templateName  that template's name at launch time, else {@code null}
- * @param confirmedBy   how the launch was confirmed: {@code password}, {@code window} or {@code agent}; display only
+ * @param confirmedBy   how the launch was confirmed: {@code password}, {@code window} or {@code agent}; for an
+ *                      unlaunched draft {@code null} (saved because the agent lacked rights, decision C23) or
+ *                      {@value LaunchService#FOR_REVIEW} (sent for review with {@code batches.draft}, decision C26);
+ *                      display only, never an authority
  * @param delaySeconds  delay between the runs in whole seconds ({@link NewBatch#MIN_DELAY_SECONDS} to
  *                      {@link NewBatch#MAX_DELAY_SECONDS}), or {@code null} for no delay (also every batch stored
  *                      before {@code batches.db} version 4)
@@ -39,6 +42,24 @@ public record BatchRecord(long number, String name, String source, String source
     /** {@code true} while never launched. */
     public boolean isDraft() {
         return started == null;
+    }
+
+    /**
+     * {@code true} for an unlaunched draft that the agent sent for review on purpose ({@code batches.draft}, decision
+     * C26); {@code false} for a draft saved because the agent lacked rights (C23) and for every launched batch. Read
+     * from the sealed {@code confirmed_by} column.
+     */
+    public boolean isForReview() {
+        return isDraft() && fromAgent() && LaunchService.FOR_REVIEW.equals(confirmedBy);
+    }
+
+    /**
+     * How the launch was confirmed ({@code password}, {@code window} or {@code agent}) for display, or {@code null}
+     * for an unlaunched draft: a draft was never confirmed, and its {@value LaunchService#FOR_REVIEW} marker is not a
+     * confirmation.
+     */
+    public String launchConfirmation() {
+        return isDraft() ? null : confirmedBy;
     }
 
     /** {@code true} for batches created through the agent API. */

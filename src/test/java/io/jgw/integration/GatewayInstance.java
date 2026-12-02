@@ -114,7 +114,6 @@ final class GatewayInstance implements AutoCloseable {
     }
 
     void enableAllOperations() {
-        admin.enableAllReadOperations(pw(), rev());
         for (String id : OperationCatalog.ids()) {
             enable(id, true);
         }

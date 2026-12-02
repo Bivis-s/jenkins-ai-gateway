@@ -376,6 +376,24 @@ final class JenkinsSession {
         }
     }
 
+    /**
+     * The detector whose hold-back applies at the live end of a running build's log (decision D12), or {@code null}
+     * when no detector is configured (then nothing is scanned and nothing needs to be held back).
+     */
+    SecretLeakDetector liveEnd() {
+        return leakDetector;
+    }
+
+    /** {@link SecretLeakDetector#holdBackBytes()} of the configured detector, 0 without one. */
+    int holdBackBytes() {
+        return leakDetector == null ? 0 : leakDetector.holdBackBytes();
+    }
+
+    /** {@link SecretLeakDetector#holdBack} of the configured detector, 0 without one. */
+    int holdBack(byte[] bytes, int offset, int length) {
+        return leakDetector == null ? 0 : leakDetector.holdBack(bytes, offset, length);
+    }
+
     /** A streaming scanner (never finds anything when no detector is configured). */
     SecretLeakDetector.Scanner newScanner() {
         if (leakDetector == null) {

@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Text form of an allowlist rule's parameter constraints on the Jobs screen.
+ * Text form of an allowlist rule's parameter constraints on the Agent -> Job access screen.
  *
  * <h2>Syntax</h2>
  * <ul>

@@ -12,8 +12,12 @@ import java.util.Objects;
  * byte).
  *
  * @param body the log bytes
+ * @param live {@code true} if Jenkins said, before the log was opened, that it is still writing it (a running build): the
+ *             end of the body may cut a secret the build is printing, so the caller holds back
+ *             {@link SecretLeakDetector#holdBackBytes()} bytes at its end (decision D12). A build that finishes after
+ *             the check is still reported as live (holding back too much is safe, too little is not).
  */
-public record LogStream(InputStream body) implements Closeable {
+public record LogStream(InputStream body, boolean live) implements Closeable {
 
     public LogStream {
         Objects.requireNonNull(body, "body");

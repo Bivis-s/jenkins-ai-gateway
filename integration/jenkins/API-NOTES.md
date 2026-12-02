@@ -321,6 +321,17 @@ Transfer-Encoding: chunked     (no body is sent)
 For a small log `HEAD` also reports `Content-Length` (CRLF-expanded size, e.g. 15800 for
 `X-Text-Size: 15753`). For a missing build `HEAD` answers 404.
 
+`HEAD` on a running build also carries `X-More-Data` (decision D12 uses it before reading `consoleText`):
+
+```text
+HEAD .../long-running/18/logText/progressiveText      (running)
+X-Text-Size: 2634
+X-More-Data: true
+```
+
+Jenkins sets `X-More-Data` from whether the log is still being written, before the body is sent, and drops it only when
+the log is complete; so after the header was absent the log does not grow any more.
+
 ## Tests: `testReport`
 
 ```text
@@ -395,6 +406,11 @@ GET .../execution/node/8/wfapi/log  (Build stage sh step)
 - So `stages.log` = for each `stageFlowNodes[*]` (in order) fetch `/execution/node/<id>/wfapi/log`
   and concatenate `text`. `wfapi/log` text has `\n` line ends, ANSI escapes kept, console notes
   stripped. `hasMore:true` signals truncation (not hit with the 6 KB step here).
+- Measured with a step that printed more than 10240 characters: `wfapi/log` returns only the **last 10240
+  characters** with `hasMore:true`, so `text` starts in the middle of a line (`stages.log` drops that partial line,
+  decision D12).
+- While a step runs, its `wfapi/log` said `"nodeStatus":"SUCCESS"`; the stage's `wfapi/describe` said
+  `"status":"IN_PROGRESS"` for the same `stageFlowNodes` entry. Only the latter tells whether a step is finished.
 - `echo` steps appear as `Print Message` nodes (their log is the echoed text).
 - `/execution/node/13/log` -> 302 to `.../log/` which is an HTML page; not useful.
 - Unknown node id -> 404.
@@ -640,6 +656,19 @@ GET /job/demo/job/pipeline-stages/2/consoleText/ -> 200 (trailing slash: no redi
 
 A running build's `consoleText` returns what is written so far and ends; nothing in the response
 says that more will follow.
+
+Two reads, as `logs.download` and the batch archive make them (decisions D9, D11):
+
+```text
+GET /job/demo/job/pipeline-stages/3/consoleText   (finished)  twice -> 200, 7,248 bytes each, byte-identical
+GET /job/demo/job/pipeline-stages/999999/consoleText          -> 404
+Response headers: Server, Vary: Accept-Encoding, Content-Security-Policy-Report-Only,
+Content-Type: text/plain;charset=utf-8, Transfer-Encoding: chunked (no Content-Length, no Content-Disposition)
+```
+
+A finished build's log is identical in both reads, so the counted length of the first read is the whole log. Not
+measured here: the two reads of a running build (`LogsDownloadIntegrationTest` asserts that the downloaded log is a
+prefix of what Jenkins serves later).
 
 ### Folder and index `tree=` queries
 

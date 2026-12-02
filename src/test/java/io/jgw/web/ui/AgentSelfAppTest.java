@@ -2,6 +2,7 @@ package io.jgw.web.ui;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.jgw.core.RiskClass;
 import io.jgw.vault.CreatedAgentToken;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,7 +55,8 @@ class AgentSelfAppTest extends UiTestBase {
     void eachTokenSeesOnlyItsOwnJournalAndItsOwnExpiry() throws Exception {
         ensureUnlocked();
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), List.of("me.get", "me.journal"), true);
+        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), RiskClass.READ,
+                List.of("me.get", "me.journal"), true);
         if (view().operations().stream().anyMatch(o -> o.id().equals("builds.list") && o.enabled())) {
             vault.setOperationEnabled(PASSWORD.toCharArray(), revision(), "builds.list", false);
         }
@@ -99,7 +101,8 @@ class AgentSelfAppTest extends UiTestBase {
         ensureUnlocked();
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         CreatedAgentToken t = vault.createAgentToken(PASSWORD.toCharArray(), revision(), "self-off-" + suffix, null, true);
-        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), List.of("me.get", "me.journal"), false);
+        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), RiskClass.READ,
+                List.of("me.get", "me.journal"), false);
         assertThat(api(t.plaintext(), "/api/v1/me").getResponse().getStatus()).isEqualTo(403);
         assertThat(api(t.plaintext(), "/api/v1/me/journal").getResponse().getStatus()).isEqualTo(403);
     }

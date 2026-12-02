@@ -20,6 +20,7 @@ import io.jgw.jenkins.JenkinsClientFactory;
 import io.jgw.jenkins.JobsGetHandler;
 import io.jgw.jenkins.JobsListHandler;
 import io.jgw.jenkins.JobsResolveHandler;
+import io.jgw.jenkins.LogsDownloadHandler;
 import io.jgw.jenkins.LogsGetHandler;
 import io.jgw.jenkins.QueueGetHandler;
 import io.jgw.jenkins.StagesListHandler;
@@ -65,8 +66,8 @@ class RealPipelineNoUpstreamTest {
         List<OperationHandler> handlers = List.of(new JobsListHandler(clients), new JobsGetHandler(clients),
                 new JobsResolveHandler(clients), new BuildsListHandler(clients), new BuildsGetHandler(clients),
                 new BuildsTriggerHandler(clients), new BuildsStopHandler(clients), new QueueGetHandler(clients),
-                new LogsGetHandler(clients), new ArtifactsListHandler(clients), new ArtifactsDownloadHandler(clients),
-                new TestsGetHandler(clients), new StagesListHandler(clients), new StagesLogHandler(clients));
+                new LogsGetHandler(clients), new LogsDownloadHandler(clients), new ArtifactsListHandler(clients),
+                new ArtifactsDownloadHandler(clients), new TestsGetHandler(clients), new StagesListHandler(clients), new StagesLogHandler(clients));
         // the batch operations have their handlers in the batch package (decision C20); here: the Jenkins handlers
         assertThat(handlers).extracting(OperationHandler::operationId).containsExactlyInAnyOrderElementsOf(
                 OperationCatalog.handlerOperationIds().stream().filter(id -> !BATCH_OPERATION.test(id)).toList());

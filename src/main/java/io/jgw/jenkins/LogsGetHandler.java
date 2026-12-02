@@ -42,6 +42,16 @@ import org.springframework.stereotype.Component;
  *       never skips text.</li>
  * </ul>
  * The whole scanned upstream text and the final output are checked for secrets before anything is returned.
+ *
+ * <p><b>Live end (decision D12).</b> While Jenkins sends {@code X-More-Data: true} (in the headers, so before the body
+ * is read) the build is still writing its log and the end of the body may cut a secret the build is printing. Then
+ * the bytes that {@link io.jgw.core.SecretLeakDetector#holdBack} names at the end of what was read (at most the length
+ * of the longest secret minus one; only those after the last line feed among them) are scanned but not returned, in
+ * every mode. Range mode returns the text before them and points {@code X-Gateway-Log-Next-Start} at the first
+ * held-back byte, counted back from {@code X-Text-Size} (the held-back bytes hold no line feed, so the count is exact
+ * for UTF-8 logs and otherwise falls short, which repeats a few bytes and never skips any); tail and grep leave them
+ * out and point {@code X-Gateway-Log-Next-Start} there too. A finished build's log is never held back. A build that
+ * finishes between Jenkins' answer and the read is still treated as running (holding back more than needed is safe).
  */
 @Component
 public class LogsGetHandler extends JenkinsOperationHandler {
@@ -80,13 +90,13 @@ public class LogsGetHandler extends JenkinsOperationHandler {
         LogLineReader.Result res;
         try {
             textSize = textSize(r);
-            more = moreData(r);
+            more = moreData(r); // from the headers: decided before any byte of the body is read (D12)
             if (textSize < from) {
                 throw UpstreamException.of(UpstreamException.Kind.PROTOCOL, "The build log changed while it was being read; retry.");
             }
             // CRLF conversion can at most double the bytes; also bounded by the scan limit if the log grew meanwhile
             long maxRead = Math.min(2 * (textSize - from), 2 * limits.logScanBytes()) + 1024;
-            res = LogLineReader.read(r.body(), maxRead, from > 0, s.newScanner(), collector);
+            res = LogLineReader.read(r.body(), maxRead, from > 0, s.newScanner(), collector, more ? s.liveEnd() : null);
         } catch (IOException e) {
             throw r.failure(e);
         } finally {
@@ -111,7 +121,22 @@ public class LogsGetHandler extends JenkinsOperationHandler {
             text.append(grep.text());
             headers.put(GatewayHeaders.LOG_MATCHES, Integer.toString(grep.matches()));
         }
-        return textResult(s, text.toString(), mode, textSize, textSize, more, truncated, headers);
+        return textResult(s, text.toString(), mode, textSize, windowedNext(s, textSize, more, res), more, truncated,
+                headers);
+    }
+
+    /**
+     * {@code X-Gateway-Log-Next-Start} of tail and grep: the end of the log, or of a running build's log the first byte
+     * that was held back, so that a range read from there neither skips that text nor returns the rest of a secret
+     * whose beginning was held back. When the body was not read to its end (grep stopped early) the held-back part is
+     * unknown and the hold-back length itself is used: a cut secret has at most that many bytes before the end.
+     */
+    private static long windowedNext(JenkinsSession s, long textSize, boolean live, LogLineReader.Result res) {
+        if (!live) {
+            return textSize;
+        }
+        long held = res.eof() ? res.heldBack() : s.holdBackBytes();
+        return Math.max(0, textSize - held);
     }
 
     // ------------------------------------------------------------------------------------------- range
@@ -122,51 +147,144 @@ public class LogsGetHandler extends JenkinsOperationHandler {
         UpstreamResponse r = s.openOk(base + "?start=" + start, "text/plain", Jobs.BUILD_NOT_FOUND);
         long textSize;
         boolean more;
-        byte[] buf;
+        Read read;
         try {
             textSize = textSize(r);
-            more = moreData(r);
+            more = moreData(r); // from the headers: decided before any byte of the body is read (D12)
             if (start >= textSize) {
                 // nothing new; for start > size Jenkins would resend the whole log from 0: do not read it
                 r.close();
                 return textResult(s, "", "range", textSize, textSize, more, false, Map.of());
             }
-            buf = readUpTo(r.body(), maxBytes + 1L + ConsoleLog.RANGE_LOOKAHEAD, s.newScanner());
+            read = readUpTo(r.body(), maxBytes + 1L + ConsoleLog.RANGE_LOOKAHEAD, s.newScanner());
         } catch (IOException e) {
             throw r.failure(e);
         } finally {
             r.close();
         }
-        boolean cut = buf.length > maxBytes;
-        int consumed = cut ? ConsoleLog.cutPoint(buf, buf.length, maxBytes) : buf.length;
-        long next;
+        byte[] buf = read.bytes();
+        int len = buf.length;
+        // the text before the start: scanned around the start (D13), and it tells whether the read begins inside a
+        // hidden console note, whose rest is not text (D15)
+        int noteRest = start > 0 ? lookBehind(s, base, start, buf) : 0;
+        // Everything read may be returned only when it is the rest of a finished build's log. Otherwise the text may
+        // continue after the last byte read (a running build, or a body longer than the read), and a secret cut there
+        // must not be returned in part: the hold-back at the end is scanned but not returned (D12).
+        boolean complete = read.eof() && !more;
+        int usable = complete ? len : len - s.holdBack(buf, 0, len);
+        boolean cut = usable > maxBytes;
+        int consumed;
         if (cut) {
-            long raw = consumed - ConsoleLog.crlfCount(buf, consumed);
-            next = Math.min(textSize, start + Math.max(1, raw));
+            consumed = ConsoleLog.cutPoint(buf, usable, maxBytes);
+            if (more) {
+                // an escape sequence or console note that is not complete before the held-back part comes whole later
+                consumed = Math.min(consumed, ConsoleLog.liveEnd(buf, usable));
+            }
+        } else if (usable < len) {
+            consumed = ConsoleLog.liveEnd(buf, usable);
         } else {
-            next = textSize;
+            consumed = len;
         }
-        ConsoleLog.RangeText rt = ConsoleLog.splitRange(buf, consumed);
+        long next;
+        if (consumed == len && read.eof()) {
+            next = textSize;
+        } else if (!cut && read.eof()) {
+            // held back at the live end: X-Text-Size is the offset of the end of the body, and the held-back bytes hold
+            // no line feed (no inserted CR), so counting them back is exact; it can only fall short (repeat, never
+            // skip) when Jenkins re-encoded them into more bytes
+            next = Math.max(start, textSize - (len - consumed));
+        } else {
+            // bytes of the log file behind the returned bytes, never more: one inserted CR for every line, and a
+            // replacement character may stand for a single byte Jenkins could not decode (D3: repeat, never skip)
+            long raw = consumed - ConsoleLog.crlfCount(buf, consumed) - 2L * ConsoleLog.replacementCount(buf, consumed);
+            next = Math.min(textSize, start + (consumed == 0 ? 0 : Math.max(1, raw)));
+            if (read.eof()) {
+                // never beyond the first held-back byte, whatever the estimate above says
+                next = Math.max(start, Math.min(next, textSize - (len - usable)));
+            }
+        }
+        ConsoleLog.RangeText rt = ConsoleLog.splitRange(buf, Math.min(noteRest, consumed), consumed);
         return textResult(s, rt.text(), "range", textSize, next, more || next < textSize, cut || rt.linesCut(), Map.of());
     }
 
-    /** Reads at most {@code max} bytes, feeding the secret scanner. */
-    private static byte[] readUpTo(InputStream in, long max, SecretLeakDetector.Scanner scanner) throws IOException {
+    /** How far before {@code start} a range read looks for the head of a console note it may begin inside of. */
+    static final int NOTE_LOOK_BEHIND = 4096;
+
+    /**
+     * Reads the text before a range read's {@code start} once more, without returning any of it, for two checks.
+     *
+     * <p><b>Secrets (decision D13).</b> The caller chooses {@code start}; a read that begins inside a secret would
+     * otherwise return the rest of it, and the scan of that read alone never sees the whole secret. A secret that lies
+     * across {@code start} begins at most {@link JenkinsSession#holdBackBytes()} bytes before it and ends at most as
+     * many after it, so that part is fed to a scanner of its own. Jenkins sends at most three bytes for each byte of
+     * the log (CRLF for LF, U+FFFD for a byte it cannot decode), which the lengths below allow for.
+     *
+     * <p><b>Console notes (decision D15).</b> A hidden console note ({@code ESC[8mha:...ESC[0m}) is removed from the
+     * text only when its head is seen. If the head lies before {@code start}, the read begins with the rest of the
+     * note's encoded payload. The text before {@code start} shows that: a note head that is not closed there.
+     *
+     * @param main the bytes of the read itself (from {@code start})
+     * @return how many bytes at the start of {@code main} are the rest of a console note (0 if none, or if it cannot
+     *         be told)
+     */
+    private static int lookBehind(JenkinsSession s, String base, long start, byte[] main) {
+        int held = s.holdBackBytes();
+        long from = Math.max(0, start - Math.max(held, NOTE_LOOK_BEHIND));
+        int before = (int) (start - from);
+        UpstreamResponse r = s.openOk(base + "?start=" + from, "text/plain", Jobs.BUILD_NOT_FOUND);
+        byte[] body;
+        try {
+            if (textSize(r) <= from) {
+                // the log is shorter than when the size was read (it never shrinks): do not read a resent log
+                throw UpstreamException.of(UpstreamException.Kind.PROTOCOL, "The build log changed while it was being read; retry.");
+            }
+            body = readUpTo(r.body(), 3L * before + 3L * held + 16 + ConsoleLog.MATCH_BYTES, null).bytes();
+        } catch (IOException e) {
+            throw r.failure(e);
+        } finally {
+            r.close();
+        }
+        // where the read itself begins in this text: at least `before` bytes in, more for every expanded byte
+        int at = ConsoleLog.firstIndexOf(body, main, before, 3 * before + 1);
+        // scanned from the byte that stands for start - hold-back, or an earlier one; when the point is not found, from
+        // the first byte that can stand for it (more text than needed, never less)
+        int scanFrom = at >= 0 ? ConsoleLog.backBy(body, at, held) : Math.max(0, before - held);
+        if (held > 0 && s.newScanner().feed(body, scanFrom, body.length - scanFrom)) {
+            throw JenkinsSession.secretFound();
+        }
+        if (at < 0 || !ConsoleLog.endsInsideNote(body, at)) {
+            return 0;
+        }
+        // the end of the note, from the text read here when it is in it (the read itself may begin inside that end)
+        int end = ConsoleLog.noteEndAfter(body, at);
+        int rest = end >= 0 ? Math.min(main.length, end - at) : ConsoleLog.noteRest(main);
+        // only what can be the rest of a note is left out, whatever the text before the start seemed to say
+        return ConsoleLog.canBeNoteRest(main, rest) ? rest : 0;
+    }
+
+    /** Bytes read and whether the body ended within them. */
+    private record Read(byte[] bytes, boolean eof) {
+    }
+
+    /** Reads at most {@code max} bytes, feeding the secret scanner (none: the caller scans what it needs). */
+    private static Read readUpTo(InputStream in, long max, SecretLeakDetector.Scanner scanner) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream((int) Math.min(max, 64 * 1024));
         byte[] buf = new byte[16384];
         long total = 0;
+        boolean eof = false;
         while (total < max) {
             int n = in.read(buf, 0, (int) Math.min(buf.length, max - total));
             if (n == -1) {
+                eof = true;
                 break;
             }
-            if (scanner.feed(buf, 0, n)) {
+            if (scanner != null && scanner.feed(buf, 0, n)) {
                 throw JenkinsSession.secretFound();
             }
             out.write(buf, 0, n);
             total += n;
         }
-        return out.toByteArray();
+        return new Read(out.toByteArray(), eof);
     }
 
     // ------------------------------------------------------------------------------------------- common
@@ -188,20 +306,38 @@ public class LogsGetHandler extends JenkinsOperationHandler {
 
     /** Learns the current log size cheaply with HEAD (falls back to a GET whose body is not read). */
     static long logSize(JenkinsSession s, String base) {
+        return logState(s, base).size();
+    }
+
+    /**
+     * Size of a build's log and whether Jenkins still writes it, from the headers of {@code progressiveText}.
+     *
+     * @param size {@code X-Text-Size}
+     * @param live {@code X-More-Data: true}
+     */
+    record LogState(long size, boolean live) {
+    }
+
+    /**
+     * Asks Jenkins with {@code HEAD} on {@code progressiveText} (no body; falls back to a GET whose body is not read
+     * when the HEAD answer lacks {@code X-Text-Size}) for the size of the log and whether the build still writes it.
+     * 404 is {@code NOT_FOUND}.
+     */
+    static LogState logState(JenkinsSession s, String base) {
         UpstreamResponse head = s.get("HEAD", base + "?start=0", "text/plain");
         try {
             if (head.status() == 404) {
                 throw JenkinsSession.notFound(Jobs.BUILD_NOT_FOUND);
             }
             if (head.status() >= 200 && head.status() < 300 && head.header("X-Text-Size").isPresent()) {
-                return textSize(head);
+                return new LogState(textSize(head), moreData(head));
             }
         } finally {
             head.close();
         }
         UpstreamResponse get = s.openOk(base + "?start=0", "text/plain", Jobs.BUILD_NOT_FOUND);
         try {
-            return textSize(get);
+            return new LogState(textSize(get), moreData(get));
         } finally {
             get.close(); // aborts the transfer of the body
         }

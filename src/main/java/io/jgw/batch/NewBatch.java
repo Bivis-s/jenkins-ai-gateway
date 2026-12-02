@@ -17,7 +17,8 @@ import java.util.Objects;
  * @param rerunKind     kind of rerun, or {@code null}
  * @param templateId    template id, or {@code null}
  * @param templateName  template name, or {@code null}
- * @param confirmedBy   {@code password}, {@code window}, {@code agent}, or {@code null} for a draft
+ * @param confirmedBy   {@code password}, {@code window}, {@code agent}; for a draft {@code null}, or
+ *                      {@value LaunchService#FOR_REVIEW} for a draft sent for review ({@code batches.draft})
  * @param delaySeconds  delay between the runs in whole seconds ({@value #MIN_DELAY_SECONDS} to
  *                      {@value #MAX_DELAY_SECONDS}), or {@code null} for no delay
  */

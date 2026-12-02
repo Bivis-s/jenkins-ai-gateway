@@ -27,7 +27,7 @@ public sealed interface OperationResult {
 
     /**
      * Streamed body ({@code logs.get}, {@code stages.log}: {@code text/plain; charset=utf-8};
-     * {@code artifacts.download}: {@code application/octet-stream}).
+     * {@code artifacts.download}, {@code logs.download}: {@code application/octet-stream}).
      *
      * @param contentType     response content type
      * @param gatewayHeaders  metadata headers; every name must start with {@value GatewayHeaders#PREFIX}

@@ -4,6 +4,7 @@ import io.jgw.core.BuildRef;
 import io.jgw.core.ErrorCode;
 import io.jgw.core.GatewayException;
 import io.jgw.core.JobName;
+import java.util.Set;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 
@@ -34,6 +35,19 @@ final class Stages {
         return new GatewayException(ErrorCode.UNSUPPORTED_OBJECT,
                 "Stages are not available: the job is not a Pipeline or Jenkins lacks the Pipeline Stage View plugin (wfapi).",
                 "job", "Use logs.get (grep or tail) instead.");
+    }
+
+    /** Statuses of a run, stage or flow node in {@code wfapi} after which it writes no more log. */
+    static final Set<String> FINAL_STATUSES = Set.of("SUCCESS", "FAILED", "UNSTABLE", "ABORTED", "NOT_EXECUTED");
+
+    /**
+     * {@code true} only if {@code status} of a {@code wfapi} run, stage or flow node is one of
+     * {@link #FINAL_STATUSES}; a missing or unknown status (for example {@code IN_PROGRESS},
+     * {@code PAUSED_PENDING_INPUT}) counts as still running.
+     */
+    static boolean finished(JsonNode n) {
+        String status = Json.text(n, "status");
+        return status != null && FINAL_STATUSES.contains(status);
     }
 
     static String nodePath(JobName job, int number, String nodeId) {

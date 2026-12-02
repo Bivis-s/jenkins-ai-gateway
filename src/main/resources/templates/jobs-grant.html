@@ -4,7 +4,9 @@
 <body>
 <nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
 <main class="container">
-    <h1 class="h3 mb-3">Grant access</h1>
+    <h1 class="h3 mb-3">Agent</h1>
+    <ul th:replace="~{fragments/layout :: agentTabs('access')}"></ul>
+    <h2 class="h4 mb-3">Grant access</h2>
     <div th:replace="~{fragments/layout :: alerts}"></div>
 
     <div th:if="${grantError != null}" class="alert alert-warning" role="alert" id="grant-error">
@@ -23,8 +25,13 @@
             <h2 class="h6">Missing rights</h2>
             <ul class="small" id="grant-missing">
                 <li th:each="n : ${missing}"><span class="mono text-break-all" th:text="${n.job().fullName()}">team/app</span>:
-                    <span th:text="${n.rights()}">read + trigger</span></li>
+                    <span th:text="${n.rights()}">read + trigger + stop</span></li>
             </ul>
+            <div th:if="${grantsStop}" class="alert alert-warning small py-2" id="grant-stop-warning" role="note">
+                <strong>Start builds (trigger)</strong> is granted together with <strong>Stop builds (stop)</strong>.
+                The stop right lets the agent stop any running build of these jobs, including builds it did not start.
+                Starting and stopping builds also need the matching operations to be enabled on the Operations page.
+            </div>
             <p class="small text-muted" id="grant-intro">The agent sees no job until a rule allows it. A rule says
                 <strong>which jobs</strong> and <strong>what the agent may do with them</strong>. Each option shows
                 exactly the rules that will be stored. Every grant needs the master password; the launch confirmation
@@ -54,7 +61,7 @@
                         <tbody>
                         <tr th:each="rv : ${ov.rules()}">
                             <td class="mono text-break-all" th:text="${rv.rule().pattern()}">team/app</td>
-                            <td th:text="${rv.rights()}">read + trigger</td>
+                            <td th:text="${rv.rights()}">See jobs and builds (read)</td>
                             <td class="mono text-break-all pre-wrap" th:text="${rv.constraintsText().isEmpty() ? '—' : rv.constraintsText()}">—</td>
                             <td class="text-break-all" th:text="${rv.rule().note()}">note</td>
                             <td class="text-muted" th:text="${rv.replaces() ? 'adds rights to the existing rule' : 'new rule'}">new rule</td>

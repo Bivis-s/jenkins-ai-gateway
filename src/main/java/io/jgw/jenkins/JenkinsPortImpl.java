@@ -52,7 +52,8 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>Downloads: {@link #openArtifact} requests only a path from Jenkins' own artifact list of the same build and
  * follows redirects only within the build's {@code /artifact/} path, as {@code artifacts.download} does;
- * {@link #openConsole} reads {@code consoleText} without redirects and scans it while it is read.
+ * {@link #openConsole} reads {@code consoleText} without redirects and scans it while it is read; it first asks Jenkins
+ * whether the log is still being written (decision D12).
  *
  * <p>The two state-changing requests besides the trigger are {@link #cancelQueueItem} (only for a waiting item whose {@code task.url} is the expected job, decision H7) and
  * {@link #stopBuild} (only for a running build, decision C12); each sends at most one POST and never retries it.
@@ -554,7 +555,8 @@ public class JenkinsPortImpl implements JenkinsPort {
         return run(c, s -> {
             Stages.Run r = Stages.describe(s, job, BuildRef.ofNumber(number));
             StagesLogHandler.Selected selected = StagesLogHandler.select(r, nodeId, null);
-            StagesLogHandler.StageText text = StagesLogHandler.read(s, job, r.number(), selected.id(), maxBytes);
+            StagesLogHandler.StageText text = StagesLogHandler.read(s, job, r.number(), selected.id(), maxBytes,
+                    Stages.finished(r.describe()));
             return new StageLog(new String(text.body(), StandardCharsets.UTF_8), text.truncated(), selected.status());
         });
     }
@@ -640,9 +642,9 @@ public class JenkinsPortImpl implements JenkinsPort {
         requirePositive(number);
         return run(c, s -> {
             Jobs.fetchJob(s, job, null); // fullName verified (decision B3); NOT_FOUND for an unknown job
-            UpstreamResponse r = s.openOk(Jobs.buildPath(job, number) + "/consoleText", "text/plain",
-                    Jobs.BUILD_NOT_FOUND);
-            return new LogStream(new ScanningStream(r.body(), s.newScanner()));
+            boolean live = Jobs.logStillWritten(s, job, number); // before the log is opened (decision D12)
+            UpstreamResponse r = Jobs.openConsoleText(s, job, number);
+            return new LogStream(new ScanningStream(r.body(), s.newScanner()), live);
         });
     }
 

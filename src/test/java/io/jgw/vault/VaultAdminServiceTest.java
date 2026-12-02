@@ -132,7 +132,7 @@ class VaultAdminServiceTest {
                 () -> admin.updateJenkinsConnection(wrong, revision,
                         new JenkinsConnectionUpdate("https://other.example.com", "x", "t".toCharArray(), null, false)),
                 () -> admin.setOperationEnabled(wrong, revision, "jobs.list", true),
-                () -> admin.enableAllReadOperations(wrong, revision),
+                () -> admin.setOperationsEnabled(wrong, revision, RiskClass.READ, List.of("jobs.list"), true),
                 () -> admin.addRule(wrong, revision, AllowRule.of("a/**", true, true, true)),
                 () -> admin.replaceRules(wrong, revision, List.of(AllowRule.of("a/b", true, false, false))),
                 () -> admin.updateLimits(wrong, revision, Limits.defaults()),
@@ -166,8 +166,8 @@ class VaultAdminServiceTest {
 
     @Test
     void nullOrEmptyPasswordIsRejected() {
-        assertThatThrownBy(() -> admin.enableAllReadOperations(null, 0)).isInstanceOf(VaultAuthenticationException.class);
-        assertThatThrownBy(() -> admin.enableAllReadOperations(new char[0], 0)).isInstanceOf(VaultAuthenticationException.class);
+        assertThatThrownBy(() -> admin.disableAllOperations(null, 0)).isInstanceOf(VaultAuthenticationException.class);
+        assertThatThrownBy(() -> admin.disableAllOperations(new char[0], 0)).isInstanceOf(VaultAuthenticationException.class);
         assertThat(rev()).isZero();
     }
 
@@ -214,7 +214,7 @@ class VaultAdminServiceTest {
     void emergencyLockNeedsNoPasswordAndWorksWithBothLimitersFull() {
         for (int i = 0; i < 10; i++) {
             assertThatThrownBy(() -> admin.unlock("attacker guess pw".toCharArray())).isInstanceOf(VaultAuthenticationException.class);
-            assertThatThrownBy(() -> admin.enableAllReadOperations("attacker guess pw".toCharArray(), rev()))
+            assertThatThrownBy(() -> admin.disableAllOperations("attacker guess pw".toCharArray(), rev()))
                     .isInstanceOf(VaultAuthenticationException.class);
         }
         assertThat(admin.signInAttemptStatus().limited()).isTrue();
@@ -226,7 +226,7 @@ class VaultAdminServiceTest {
     @Test
     void signInAndReentryBucketsAreIndependent() throws IOException {
         // A wrong re-entry never shows up in the sign-in bucket and vice versa.
-        assertThatThrownBy(() -> admin.enableAllReadOperations("definitely wrong pw".toCharArray(), rev()))
+        assertThatThrownBy(() -> admin.disableAllOperations("definitely wrong pw".toCharArray(), rev()))
                 .isInstanceOf(VaultAuthenticationException.class);
         assertThat(admin.reentryAttemptStatus().attemptsInWindow()).isEqualTo(1);
         assertThat(admin.signInAttemptStatus().attemptsInWindow()).isZero();
@@ -505,25 +505,6 @@ class VaultAdminServiceTest {
         }
     }
 
-    @Test
-    void enableAllReadLeavesMutateOperationsAlone() {
-        admin.enableAllReadOperations(pw(), rev());
-        PolicySnapshot p = new VaultPolicyProvider(vault).current();
-        assertThat(p.enabledOperations()).containsExactlyInAnyOrderElementsOf(OperationCatalog.readOperationIds());
-        OperationCatalog.all().stream().filter(d -> d.riskClass() == RiskClass.MUTATE)
-                .forEach(d -> assertThat(p.isEnabled(d.id())).as(d.id()).isFalse());
-        assertThat(admin.view().operations()).allSatisfy(o -> assertThat(o.enabled()).isEqualTo(o.riskClass() == RiskClass.READ));
-
-        // an explicitly enabled MUTATE operation is not touched either
-        admin.setOperationEnabled(pw(), rev(), "builds.stop", true);
-        admin.setOperationEnabled(pw(), rev(), "jobs.list", false);
-        admin.enableAllReadOperations(pw(), rev());
-        PolicySnapshot p2 = new VaultPolicyProvider(vault).current();
-        assertThat(p2.isEnabled("builds.stop")).isTrue();
-        assertThat(p2.isEnabled("builds.trigger")).isFalse();
-        assertThat(p2.isEnabled("jobs.list")).isTrue();
-    }
-
     // ------------------------------------------------------------------------------- allowlist & limits
 
     @Test
@@ -544,6 +525,27 @@ class VaultAdminServiceTest {
                 .isInstanceOfSatisfying(GatewayException.class, invalid("pattern"));
         admin.replaceRules(pw(), rev(), List.of(AllowRule.of("x/y", true, false, false)));
         assertThat(admin.view().rules()).extracting(AllowRule::pattern).containsExactly("x/y");
+    }
+
+    @Test
+    void addRulesAcceptsGrantsOfTriggerWithStop() {
+        // the rules Grant access proposes for a trigger need (decision H25): stop is added with trigger
+        Map<String, List<String>> constraints = Map.of("ENV", List.of("dev"));
+        admin.replaceRules(pw(), rev(), List.of(new AllowRule("team/**", true, false, false, constraints, "team note"),
+                new AllowRule("team/app", true, false, false, constraints, "n"), AllowRule.of("web/**", true, true, false)));
+        admin.addRules(pw(), rev(),
+                List.of(new AllowRule("team/lib", true, true, true, constraints, "team note"),
+                        AllowRule.of("other/app", true, true, true)),
+                List.of(new AllowRule("team/app", true, true, true, constraints, "n"),
+                        AllowRule.of("web/**", true, true, true)));
+        assertThat(admin.view().rules()).containsExactly(
+                new AllowRule("team/**", true, false, false, constraints, "team note"),
+                new AllowRule("team/app", true, true, true, constraints, "n"), AllowRule.of("web/**", true, true, true),
+                new AllowRule("team/lib", true, true, true, constraints, "team note"),
+                AllowRule.of("other/app", true, true, true));
+        // dropping stop that the old rule had is still refused
+        assertThatThrownBy(() -> admin.addRules(pw(), rev(), List.of(), List.of(AllowRule.of("web/**", true, true, false))))
+                .isInstanceOfSatisfying(GatewayException.class, invalid("rules"));
     }
 
     @Test
@@ -618,6 +620,141 @@ class VaultAdminServiceTest {
         assertThat(admin.view().rules()).hasSize(200);
     }
 
+    // ------------------------------------------------------------------------------- "**" (decision B8)
+
+    private static final char[] WRONG = "definitely wrong pw".toCharArray();
+
+    @Test
+    void readableDoubleStarWithoutConfirmationIsRefusedBeforeThePasswordOnEveryPath() throws IOException {
+        admin.replaceRules(pw(), rev(), List.of(AllowRule.of("team/app", true, false, false)));
+        long revision = rev();
+        byte[] before = vaultBytes(dir);
+        AllowRule all = AllowRule.of("**", true, false, false);
+        List<Runnable> refused = List.of(
+                () -> admin.addRule(pw(), revision, all),
+                () -> admin.addRule(pw(), revision, all, false),
+                () -> admin.addRule(pw(), revision, AllowRule.of("**", true, true, true), false),
+                // renaming an existing rule to "**"
+                () -> admin.updateRule(pw(), revision, "team/app", all, false),
+                () -> admin.updateRule(pw(), revision, "team/app", all),
+                () -> admin.replaceRules(pw(), revision, List.of(AllowRule.of("team/app", true, false, false), all), false),
+                () -> admin.replaceRules(pw(), revision, List.of(all)),
+                // the answer does not depend on the password: no oracle, no attempt spent
+                () -> admin.addRule(WRONG, revision, all, false),
+                () -> admin.updateRule(WRONG, revision, "team/app", all, false),
+                () -> admin.replaceRules(WRONG, revision, List.of(all), false),
+                // nor on the revision
+                () -> admin.addRule(pw(), revision - 1, all, false));
+        for (Runnable r : refused) {
+            assertThatThrownBy(r::run).isInstanceOfSatisfying(GatewayException.class, invalid("allJobsConfirmed"));
+        }
+        assertThat(admin.reentryAttemptStatus().attemptsInWindow()).isZero();
+        assertThat(rev()).isEqualTo(revision);
+        assertThat(admin.view().rules()).extracting(AllowRule::pattern).containsExactly("team/app");
+        assertThat(vaultBytes(dir)).isEqualTo(before);
+        // the confirmation alone is not enough: the master password and the revision are still checked
+        assertThatThrownBy(() -> admin.addRule(WRONG, revision, all, true)).isInstanceOf(VaultAuthenticationException.class);
+        assertThatThrownBy(() -> admin.addRule(pw(), revision - 1, all, true)).isInstanceOf(VaultConflictException.class);
+        assertThat(vaultBytes(dir)).isEqualTo(before);
+    }
+
+    @Test
+    void readableDoubleStarIsSavedWithTheConfirmation() {
+        long r1 = admin.addRule(pw(), rev(), AllowRule.of("**", true, false, false), true);
+        PolicySnapshot p = new VaultPolicyProvider(vault).current();
+        assertThat(p.allowlist().allows(JobName.parse("top"), Permission.READ)).isTrue();
+        assertThat(p.allowlist().allows(JobName.parse("a/b/c"), Permission.READ)).isTrue();
+        assertThat(p.allowlist().allows(JobName.parse("a/b/c"), Permission.TRIGGER)).isFalse();
+
+        // changing an existing "**" (rights, constraints or only the note) needs the confirmation again
+        AllowRule wider = new AllowRule("**", true, true, false, Map.of("ENV", List.of("dev")), "");
+        assertThatThrownBy(() -> admin.updateRule(pw(), r1, "**", wider, false))
+                .isInstanceOfSatisfying(GatewayException.class, invalid("allJobsConfirmed"));
+        assertThatThrownBy(() -> admin.updateRule(pw(), r1, "**", new AllowRule("**", true, false, false, Map.of(),
+                "only the note"), false)).isInstanceOfSatisfying(GatewayException.class, invalid("allJobsConfirmed"));
+        long r2 = admin.updateRule(pw(), r1, "**", wider, true);
+        assertThat(new VaultPolicyProvider(vault).current().allowlist().allows(JobName.parse("x"), Permission.TRIGGER))
+                .isTrue();
+
+        // editing or adding another rule needs no confirmation
+        long r3 = admin.addRule(pw(), r2, AllowRule.exclude("a/secret/**"));
+        long r4 = admin.updateRule(pw(), r3, "a/secret/**", AllowRule.exclude("a/private/**"));
+        assertThat(r4).isGreaterThan(r3);
+
+        // a whole-list replacement that carries a readable "**" needs it, even when "**" is unchanged
+        List<AllowRule> same = admin.view().rules();
+        assertThatThrownBy(() -> admin.replaceRules(pw(), r4, same, false))
+                .isInstanceOfSatisfying(GatewayException.class, invalid("allJobsConfirmed"));
+        admin.replaceRules(pw(), r4, same, true);
+        assertThat(admin.view().rules()).extracting(AllowRule::pattern).containsExactly("**", "a/private/**");
+
+        // deleting "**" needs none
+        admin.deleteRule(pw(), rev(), "**");
+        assertThat(admin.view().rules()).extracting(AllowRule::pattern).containsExactly("a/private/**");
+    }
+
+    @Test
+    void hideDoubleStarNeedsNoConfirmation() {
+        admin.addRule(pw(), rev(), AllowRule.exclude("**"), false);
+        admin.updateRule(pw(), rev(), "**", new AllowRule("**", false, false, false, Map.of(), "hidden"), false);
+        admin.replaceRules(pw(), rev(), List.of(AllowRule.exclude("**"), AllowRule.of("a/**", true, false, false)));
+        assertThat(admin.view().rules()).extracting(AllowRule::pattern).containsExactly("**", "a/**");
+        // turning the hidden "**" into a readable one does
+        assertThatThrownBy(() -> admin.updateRule(pw(), rev(), "**", AllowRule.of("**", true, false, false), false))
+                .isInstanceOfSatisfying(GatewayException.class, invalid("allJobsConfirmed"));
+    }
+
+    @Test
+    void grantAccessNeverCreatesOrWidensDoubleStar() throws IOException {
+        admin.addRule(pw(), rev(), AllowRule.of("**", true, false, false), true);
+        long revision = rev();
+        byte[] before = vaultBytes(dir);
+        List<Runnable> refused = List.of(
+                () -> admin.addRules(pw(), revision, List.of(), List.of(AllowRule.of("**", true, true, false))),
+                () -> admin.addRules(pw(), revision, List.of(), List.of(AllowRule.of("**", true, true, true))),
+                () -> admin.addRules(WRONG, revision, List.of(), List.of(AllowRule.of("**", true, true, false))));
+        for (Runnable r : refused) {
+            assertThatThrownBy(r::run).isInstanceOfSatisfying(GatewayException.class, invalid("rules"));
+        }
+        assertThat(admin.reentryAttemptStatus().attemptsInWindow()).isZero();
+        assertThat(vaultBytes(dir)).isEqualTo(before);
+        // also on a vault without "**": a grant never adds it, not even hidden
+        admin.deleteRule(pw(), rev(), "**");
+        long r2 = rev();
+        for (AllowRule r : List.of(AllowRule.of("**", true, false, false), AllowRule.exclude("**"))) {
+            assertThatThrownBy(() -> admin.addRules(pw(), r2, List.of(r), List.of()))
+                    .isInstanceOfSatisfying(GatewayException.class, invalid("rules"));
+        }
+        assertThat(admin.view().rules()).isEmpty();
+    }
+
+    @Test
+    void exactGrantUnderDoubleStarKeepsItsRightsAndConstraints() {
+        Map<String, List<String>> constraints = Map.of("ENV", List.of("dev"));
+        admin.addRule(pw(), rev(), new AllowRule("**", true, false, true, constraints, "all"), true);
+        long revision = rev();
+        assertThatThrownBy(() -> admin.addRules(pw(), revision, List.of(AllowRule.of("team/app", true, true, false)),
+                List.of())).isInstanceOfSatisfying(GatewayException.class, invalid("rules"));
+        assertThatThrownBy(() -> admin.addRules(pw(), revision,
+                List.of(new AllowRule("team/**", true, true, false, constraints, "")), List.of()))
+                .as("the stop right of ** must be kept").isInstanceOfSatisfying(GatewayException.class, invalid("rules"));
+        admin.addRules(pw(), revision, List.of(new AllowRule("team/app", true, true, true, constraints, "all")), List.of());
+        PolicySnapshot p = new VaultPolicyProvider(vault).current();
+        assertThat(p.allowlist().allows(JobName.parse("team/app"), Permission.TRIGGER)).isTrue();
+        assertThat(p.allowlist().allows(JobName.parse("team/other"), Permission.TRIGGER)).isFalse();
+        assertThat(admin.view().rules()).extracting(AllowRule::pattern).containsExactly("**", "team/app");
+    }
+
+    @Test
+    void doubleStarSurvivesRestart() {
+        admin.addRule(pw(), rev(), AllowRule.of("**", true, true, false), true);
+        restart();
+        vault.unlock(pw());
+        assertThat(admin.view().rules()).extracting(AllowRule::pattern).containsExactly("**");
+        assertThat(new VaultPolicyProvider(vault).current().allowlist().allows(JobName.parse("x/y"), Permission.TRIGGER))
+                .isTrue();
+    }
+
     @Test
     void limitsUpdateAndSurviveRestart() {
         Limits l = new Limits(10, 60, 200, 100, 16, 4, Limits.MIB, 200L * Limits.MIB, 4 * Limits.GIB, 3600, 500);
@@ -633,7 +770,7 @@ class VaultAdminServiceTest {
     @Test
     void wholePolicySurvivesRestart() {
         configureJenkins();
-        admin.enableAllReadOperations(pw(), rev());
+        admin.setOperationsEnabled(pw(), rev(), RiskClass.READ, OperationCatalog.all().stream().filter(d -> d.riskClass() == RiskClass.READ).map(d -> d.id()).toList(), true);
         admin.addRule(pw(), rev(), new AllowRule("a/b", true, true, false, Map.of("P", List.of("1", "2")), "n"));
         CreatedAgentToken t = admin.createAgentToken(pw(), rev(), "claude", clock.instant().plus(Duration.ofDays(30)), true);
         PolicySnapshot before = new VaultPolicyProvider(vault).current();
@@ -792,8 +929,9 @@ class VaultAdminServiceTest {
                 .isInstanceOf(VaultAuthenticationException.class);
         admin.changeMasterPassword(pw(), rev(), OTHER_PASSWORD.toCharArray());
         // the running vault already uses the new password
-        assertThatThrownBy(() -> admin.enableAllReadOperations(pw(), rev())).isInstanceOf(VaultAuthenticationException.class);
-        admin.enableAllReadOperations(OTHER_PASSWORD.toCharArray(), rev());
+        assertThatThrownBy(() -> admin.setOperationEnabled(pw(), rev(), "jobs.list", true))
+                .isInstanceOf(VaultAuthenticationException.class);
+        admin.setOperationEnabled(OTHER_PASSWORD.toCharArray(), rev(), "jobs.list", true);
 
         restart();
         assertThatThrownBy(() -> admin.unlock(pw())).isInstanceOf(VaultAuthenticationException.class);

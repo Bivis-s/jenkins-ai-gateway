@@ -26,7 +26,7 @@ import java.util.function.LongSupplier;
  *       {@code FORBIDDEN}, a stop of a build that is not running - so only calls that did (or may have) changed
  *       something in Jenkins consume the budget.</li>
  *   <li>Concurrent operations / concurrent downloads: counters, refused immediately with 429 (no queuing). A
- *       download ({@link OperationDescriptor#isDownload()}: an artifact or a batch archive) takes one operation slot
+ *       download ({@link OperationDescriptor#isDownload()}: an artifact, a complete build log or a batch archive) takes one operation slot
  *       and one download slot.</li>
  *   <li>Batch operations draw several trigger/stop entries at once through {@link HourlyBudget#reserve}.</li>
  *   <li>The same counters are the {@link ConcurrencyGate} for work that is not an agent call (admin UI reads of

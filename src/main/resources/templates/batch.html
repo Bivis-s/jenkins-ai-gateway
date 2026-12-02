@@ -19,7 +19,8 @@
             Created by <span class="text-break-all" th:text="${batch.fromAgent() ? 'Agent: ' + batch.source().substring(6) : 'UI'}">UI</span>
             · created <span th:text="${fmt.time(batch.created())}">time</span>
             <th:block th:if="${batch.started() != null}">· launched <span th:text="${fmt.time(batch.started())}">time</span></th:block>
-            <th:block th:if="${batch.confirmedBy() != null}">· confirmed by <span th:text="${batch.confirmedBy()}">password</span></th:block>
+            <th:block th:if="${batch.launchConfirmation() != null}">· confirmed by <span id="batch-confirmed-by"
+                    th:text="${batch.launchConfirmation()}">password</span></th:block>
             <th:block th:if="${batch.delaySeconds() != null and !batch.isDraft()}">· <span id="batch-delay"
                     th:text="${'delay between runs ' + batch.delaySeconds() + 's'}">delay between runs 60s</span></th:block>
             <th:block th:if="${batch.rerunOf() != null}">· rerun of
@@ -53,10 +54,24 @@
         <div th:if="${batch.isDraft()}" class="card border-warning mb-3" id="draft-panel">
             <div class="card-body">
                 <h2 class="h6">Draft — not launched</h2>
-                <p class="small mb-2">The agent saved this batch without launching it.
+                <!--/* Why the draft exists, from its sealed row (decision C26): sent for review with batches.draft, or
+                     saved because the agent could not launch it (C23); the trigger rights are those of today. */-->
+                <p th:if="${batch.isForReview()}" class="small mb-2" id="draft-reason-review">
+                    <span class="badge text-bg-info">for review</span>
+                    Sent for review by agent <span class="mono text-break-all"
+                        th:text="${batch.source().substring(6)}">ci-bot</span>: the agent asked you to check this batch
+                    and launch it yourself; it did not try to launch it.
                     <th:block th:unless="${draftNoTrigger.isEmpty()}">Agent has no trigger right on:
                         <th:block th:each="j, it : ${draftNoTrigger}"><span class="mono text-break-all" th:text="${j}">team/app</span><th:block
                                 th:unless="${it.last}">, </th:block></th:block></th:block></p>
+                <p th:unless="${batch.isForReview()}" class="small mb-2" id="draft-reason-refused">The agent saved this
+                    batch without launching it.
+                    <th:block th:unless="${draftNoTrigger.isEmpty()}">Agent has no trigger right on:
+                        <th:block th:each="j, it : ${draftNoTrigger}"><span class="mono text-break-all" th:text="${j}">team/app</span><th:block
+                                th:unless="${it.last}">, </th:block></th:block></th:block></p>
+                <p class="small fw-semibold mb-2" id="draft-authority">Launching this draft runs it with your authority
+                    and gives the agent no rights: the agent's trigger right and parameter restrictions do not limit
+                    it, so review the jobs and values below.</p>
                 <div id="draft-values" class="mb-2">
                     <p class="small fw-semibold mb-1">The agent chose these parameter values.<th:block
                             th:unless="${damagedBatch}"> Check them before you launch: Launch once sends exactly these
@@ -72,7 +87,7 @@
                             <tbody>
                             <tr th:each="v : ${d.values()}">
                                 <td class="mono text-break-all" th:text="${v.key}">NAME</td>
-                                <td class="mono text-break-all pre-wrap" th:text="${v.value}">value</td>
+                                <td class="mono text-break-all pre-wrap" th:text="${fmt.visible(v.value)}">value</td>
                             </tr>
                             </tbody>
                         </table>

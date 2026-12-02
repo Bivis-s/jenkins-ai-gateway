@@ -4,7 +4,8 @@
 <body>
 <nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
 <main class="container">
-    <h1 class="h3 mb-3">Agent tokens</h1>
+    <h1 class="h3 mb-3">Agent</h1>
+    <ul th:replace="~{fragments/layout :: agentTabs('tokens')}"></ul>
     <div th:replace="~{fragments/layout :: alerts}"></div>
     <p class="text-muted">The agent sends its token as <code>Authorization: Bearer $<span th:text="${tokenEnv}">JENKINS_GATEWAY_TOKEN</span></code>.
         A token grants only the agent API; it can never open this admin UI or change the policy. Only a digest is

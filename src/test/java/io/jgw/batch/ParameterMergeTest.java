@@ -144,4 +144,17 @@ class ParameterMergeTest {
         assertThat(longName).hasSizeLessThanOrEqualTo(BatchStore.MAX_NAME_LENGTH).endsWith("_2026-03-14T10:22:05");
         assertThat(BatchNames.clean("  nightly\u0000 run \n")).isEqualTo("nightly run");
     }
+
+    @Test
+    void theDefaultNameOfALaunchUsesUtcNotTheProcessTimeZone() {
+        // an instant whose UTC date and time differ from those of most other zones: only UTC renders this stamp
+        java.time.Instant now = java.time.Instant.parse("2026-03-14T23:59:30Z");
+        LaunchPlan.Run run = new LaunchPlan.Run(PAY, io.jgw.core.JobKind.PIPELINE, Map.of(), List.of(), null);
+        assertThat(LaunchService.batchName(new LaunchPlan("", List.of(run, run), null, null, null, null), now))
+                .isEqualTo("payments_main+1_2026-03-14T23:59:30");
+        assertThat(LaunchService.batchName(new LaunchPlan("", List.of(run), null, null, 7L, "Release set"), now))
+                .isEqualTo("Release set_2026-03-14T23:59:30");
+        assertThat(LaunchService.batchName(new LaunchPlan("typed", List.of(run), null, null, null, null), now))
+                .isEqualTo("typed");
+    }
 }

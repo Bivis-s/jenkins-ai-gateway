@@ -70,8 +70,10 @@ public class ApiConfiguration {
     }
 
     @Bean
-    ApiJournal apiJournal(ObjectProvider<JournalRecorder> recorders) {
-        return new ApiJournal(new RecorderSupplier(recorders));
+    ApiJournal apiJournal(ObjectProvider<JournalRecorder> recorders, ObjectProvider<JournalSecrets> secrets) {
+        ApiJournal journal = new ApiJournal(new RecorderSupplier(recorders));
+        secrets.ifAvailable(s -> journal.redactWith(s::redact));
+        return journal;
     }
 
     @Bean

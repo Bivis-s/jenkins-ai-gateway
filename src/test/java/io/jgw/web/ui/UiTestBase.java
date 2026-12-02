@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 import io.jgw.core.AllowRule;
+import io.jgw.core.OperationCatalog;
+import io.jgw.core.RiskClass;
 import io.jgw.jenkins.FakeJenkins;
 import io.jgw.vault.VaultAdminService;
 import io.jgw.vault.VaultManager;
@@ -11,6 +13,7 @@ import io.jgw.vault.VaultStatus;
 import io.jgw.vault.VaultView;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.LinkedHashMap;
@@ -165,8 +168,8 @@ abstract class UiTestBase {
                 .param("apiToken", JENKINS_TOKEN).param("allowPlainHttp", "true"));
         forms.put("/settings/jenkins/browser-url", b -> b.param("browserUrl", "https://jenkins.example.com/"));
         forms.put("/agent/operations/toggle", b -> b.param("operationId", "builds.stop").param("enabled", "true"));
-        forms.put("/agent/operations/enable-read", b -> b);
-        forms.put("/agent/operations/bulk", b -> b.param("operationIds", "jobs.list", "me.get").param("enabled", "true"));
+        forms.put("/agent/operations/bulk", b -> b.param("operationIds", "jobs.list", "me.get").param("group", "READ")
+                .param("enabled", "true"));
         forms.put("/agent/operations/disable-all", b -> b);
         forms.put("/agent/access/add", b -> b.param("pattern", "other/**").param("read", "true"));
         forms.put("/agent/access/update", b -> b.param("existingPattern", FIXTURE_RULE).param("pattern", FIXTURE_RULE)
@@ -201,8 +204,7 @@ abstract class UiTestBase {
 
     static Stream<Arguments> allPostRoutes() {
         return Stream.of("/setup", "/unlock", "/lock", "/logout", "/settings/jenkins", "/settings/jenkins/test",
-                "/settings/jenkins/browser-url", "/agent/operations/toggle", "/agent/operations/enable-read",
-                "/agent/operations/bulk", "/agent/operations/disable-all", "/agent/access/add", "/agent/access/update",
+                "/settings/jenkins/browser-url", "/agent/operations/toggle", "/agent/operations/bulk", "/agent/operations/disable-all", "/agent/access/add", "/agent/access/update",
                 "/agent/access/delete", "/agent/tokens/create", "/agent/tokens/revoke", "/settings/limits",
                 "/settings/password",
                 "/settings/display/save", "/settings/display/forget", "/cart/add", "/cart/remove", "/cart/duplicate",
@@ -246,6 +248,19 @@ abstract class UiTestBase {
 
     long revision() {
         return vault.view().revision();
+    }
+
+    /**
+     * Enables or disables operations of both risk classes: one bulk change per class, as the vault requires
+     * (decision E25).
+     */
+    void setOperations(Collection<String> ids, boolean enabled) {
+        for (RiskClass group : RiskClass.values()) {
+            List<String> part = ids.stream().filter(id -> OperationCatalog.get(id).riskClass() == group).toList();
+            if (!part.isEmpty()) {
+                vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), group, part, enabled);
+            }
+        }
     }
 
     VaultView view() {

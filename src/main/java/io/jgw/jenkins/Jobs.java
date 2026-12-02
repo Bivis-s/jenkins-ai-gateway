@@ -62,6 +62,25 @@ final class Jobs {
         return n.intValue();
     }
 
+    /**
+     * Opens the complete console log of a build ({@code consoleText}: raw text, console notes stripped, {@code \n} line
+     * ends; of a running build, the text written so far). No redirect is followed; 404 is {@code NOT_FOUND}. The path
+     * is built from the validated job name and the build number only. The caller closes the response.
+     */
+    static UpstreamResponse openConsoleText(JenkinsSession s, JobName job, int number) {
+        return s.openOk(buildPath(job, number) + "/consoleText", "text/plain", BUILD_NOT_FOUND);
+    }
+
+    /**
+     * Whether Jenkins still writes the log of a build ({@code X-More-Data: true} on {@code HEAD .../logText/progressiveText},
+     * integration/jenkins/API-NOTES.md). Asked before {@code consoleText} is opened, so a build that finishes in between
+     * counts as running (decision D12: its end is held back, which is safe). The path is built from the validated job
+     * name and the build number only; 404 is {@code NOT_FOUND}.
+     */
+    static boolean logStillWritten(JenkinsSession s, JobName job, int number) {
+        return LogsGetHandler.logState(s, buildPath(job, number) + "/logText/progressiveText").live();
+    }
+
     /** Verifies the job (fullName) and resolves the build reference to a number in two requests. */
     static ResolvedBuild resolve(JenkinsSession s, JobName job, BuildRef build, String extraBuildTree) {
         JsonNode jobJson = fetchJob(s, job, null);

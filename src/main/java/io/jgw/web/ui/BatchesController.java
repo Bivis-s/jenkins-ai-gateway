@@ -697,7 +697,7 @@ public class BatchesController {
         Map<Integer, RunDetails> details = new LinkedHashMap<>();
         for (RunRecord r : runs) {
             RunValues v = a.values().get(r.position());
-            details.put(r.position(), v != null ? new RunDetails(v.values(), null) : new RunDetails(Map.of(),
+            details.put(r.position(), v != null ? new RunDetails(shown(v.values()), null) : new RunDetails(Map.of(),
                     "The stored data of this run failed the integrity check; its values are not shown."));
         }
         model.addAttribute("details", details);
@@ -706,6 +706,19 @@ public class BatchesController {
         model.addAttribute("waiting", estimate.map(e -> DelayText.waiting(e, runs, now)).orElse(Map.of()));
         model.addAttribute("delayNote", estimate.map(e -> DelayText.note(e, now)).orElse(null));
         return runs;
+    }
+
+    private volatile io.jgw.web.api.JournalSecrets secrets;
+
+    /** What keeps gateway secrets out of the values shown on the page (decision C29). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void secrets(io.jgw.web.api.JournalSecrets secrets) {
+        this.secrets = secrets;
+    }
+
+    private Map<String, String> shown(Map<String, String> values) {
+        io.jgw.web.api.JournalSecrets s = secrets;
+        return s == null ? values : s.forDisplay(values);
     }
 
     /** Sets the clock of the grid (tests). */

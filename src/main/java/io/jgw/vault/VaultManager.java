@@ -680,6 +680,18 @@ public class VaultManager implements VaultStateProvider, AgentTokenVerifier, Age
         return requireUnlocked().scanner().newScanner();
     }
 
+    /** @throws GatewayException VAULT_LOCKED when not unlocked */
+    @Override
+    public int maxSecretBytes() {
+        return requireUnlocked().scanner().maxSecretBytes();
+    }
+
+    /** @throws GatewayException VAULT_LOCKED when not unlocked */
+    @Override
+    public boolean secretMayContainLineFeed() {
+        return requireUnlocked().scanner().secretMayContainLineFeed();
+    }
+
     // ===================================================================================== internals
 
     private Unlocked requireUnlocked() {

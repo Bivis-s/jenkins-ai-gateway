@@ -106,6 +106,18 @@ public final class FakeJenkins implements AutoCloseable {
         return on("GET", rawPath, ex -> respond(ex, 200, "application/json;charset=utf-8", json));
     }
 
+    /**
+     * HEAD {@code buildPath/logText/progressiveText} answers like Jenkins for a finished or, with {@code running}, a
+     * running build ({@code X-More-Data: true}). The gateway asks this before it reads a {@code consoleText} (decision
+     * D12).
+     */
+    public FakeJenkins logState(String buildPath, boolean running) {
+        String[] headers = running ? new String[] {"X-Text-Size", "0", "X-More-Data", "true"}
+                : new String[] {"X-Text-Size", "0"};
+        return on("HEAD", buildPath + "/logText/progressiveText",
+                ex -> respond(ex, 200, "text/plain;charset=utf-8", "", headers));
+    }
+
     /** POST {@code rawPath} answers 201 with the Location of queue item {@code queueId}, as a build request does. */
     public FakeJenkins queueOnPost(String rawPath, long queueId) {
         return on("POST", rawPath, ex -> respond(ex, 201, null, "", "Location", "/queue/item/" + queueId + "/"));

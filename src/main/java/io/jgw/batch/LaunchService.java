@@ -8,7 +8,7 @@ import io.jgw.core.JobName;
 import io.jgw.core.PolicySnapshot;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -214,31 +214,75 @@ public class LaunchService {
      *                          {@code draftsPerToken} drafts
      */
     public long saveDraftForAgent(LaunchPlan plan, Actor.Agent actor) {
+        return insertDraft(plan, actor, null,
+                "Not allowed by the gateway policy, and the batch could not be saved as a draft");
+    }
+
+    /**
+     * Saves a draft that the agent sent for review on purpose ({@code batches.draft}, decision C26): stored exactly like
+     * {@link #saveDraftForAgent} (the values as passed, no definitions or job kinds, counted by the same per-token
+     * limit, launched only in the admin UI), with {@link #FOR_REVIEW} in its sealed {@code confirmed_by} column so the
+     * admin UI can tell it from a draft saved because the agent lacked rights. The caller has checked the values.
+     *
+     * @return the draft's batch number
+     * @throws GatewayException {@code LIMIT_EXCEEDED} (field {@code runs}) when the token already has
+     *                          {@code draftsPerToken} drafts
+     */
+    public long saveDraftForReview(LaunchPlan plan, Actor.Agent actor) {
+        return insertDraft(plan, actor, FOR_REVIEW, DRAFT_NOT_SAVED);
+    }
+
+    /**
+     * The per-token draft limit of {@code batches.draft}, checked early, before anything is read from Jenkins. The
+     * authoritative check is the one {@link #saveDraftForReview} makes in the transaction that stores the draft.
+     *
+     * @throws GatewayException {@code LIMIT_EXCEEDED} (field {@code runs}) when the token already has
+     *                          {@code draftsPerToken} drafts; nothing is saved
+     */
+    public void requireDraftRoom(Actor.Agent actor) {
         int max = snapshots.get().limits().draftsPerToken();
         if (store.countDrafts(actor.tokenId()) >= max) {
-            throw new GatewayException(ErrorCode.LIMIT_EXCEEDED, "Not allowed by the gateway policy, and the batch "
-                    + "could not be saved as a draft: this token already has " + max + " drafts.", "runs",
-                    "Ask the user to launch or delete your drafts in the gateway UI.");
+            throw draftLimit(DRAFT_NOT_SAVED, max);
         }
+    }
+
+    private static final String DRAFT_NOT_SAVED = "The batch was not saved as a draft";
+
+    private static GatewayException draftLimit(String what, int max) {
+        return new GatewayException(ErrorCode.LIMIT_EXCEEDED, what + ": this token already has " + max
+                + " drafts.", "runs", "Ask the user to launch or delete your drafts in the gateway UI.");
+    }
+
+    /** Stores the draft; the per-token limit is counted in the same transaction (concurrent calls cannot exceed it). */
+    private long insertDraft(LaunchPlan plan, Actor.Agent actor, String marker, String what) {
+        int max = snapshots.get().limits().draftsPerToken();
         Instant now = clock.instant();
         NewBatch batch = new NewBatch(batchName(plan, now), actor.source(), actor.tokenId(), BatchStatus.DRAFT, now,
-                null, plan.rerunOf(), plan.rerunKind(), plan.templateId(), plan.templateName(), null,
+                null, plan.rerunOf(), plan.rerunKind(), plan.templateId(), plan.templateName(), marker,
                 plan.delaySeconds());
         List<NewRun> runs = plan.runs().stream().map(r -> new NewRun(r.job(), null, r.values(), null)).toList();
-        return store.insertBatch(batch, runs);
+        return store.insertDraft(batch, runs, max).orElseThrow(() -> draftLimit(what, max));
     }
 
     /** {@code confirmedBy} of a batch launched by an agent. */
     public static final String AGENT_CONFIRMATION = "agent";
 
-    private static String batchName(LaunchPlan plan, Instant now) {
+    /**
+     * {@code confirmedBy} of an unlaunched draft that the agent sent for review with {@code batches.draft} (decision
+     * C26). It is no confirmation: {@link BatchLauncher} grants it no authority (a draft is never sent anyway), and
+     * launching the draft in the admin UI replaces it with the administrator's confirmation.
+     */
+    public static final String FOR_REVIEW = "review";
+
+    /** The typed name, or the default name with the time of {@code now} in UTC (never the process time zone). */
+    static String batchName(LaunchPlan plan, Instant now) {
         String name = BatchNames.clean(plan.name());
         if (name.isEmpty() && plan.templateName() != null) {
-            return BatchNames.templateDefaultName(plan.templateName(), now.atZone(ZoneId.systemDefault()));
+            return BatchNames.templateDefaultName(plan.templateName(), now.atZone(ZoneOffset.UTC));
         }
         if (name.isEmpty()) {
             List<JobName> jobs = plan.runs().stream().map(LaunchPlan.Run::job).toList();
-            return BatchNames.defaultName(jobs, now.atZone(ZoneId.systemDefault()));
+            return BatchNames.defaultName(jobs, now.atZone(ZoneOffset.UTC));
         }
         return name;
     }

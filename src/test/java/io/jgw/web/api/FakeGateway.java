@@ -134,6 +134,11 @@ public final class FakeGateway implements VaultStateProvider, PolicyProvider,
     }
 
     @Override
+    public int maxSecretBytes() {
+        return JENKINS_TOKEN.length();
+    }
+
+    @Override
     public Scanner newScanner() {
         return new Scanner() {
             private final StringBuilder seen = new StringBuilder();

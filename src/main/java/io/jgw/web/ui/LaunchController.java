@@ -26,7 +26,6 @@ import io.jgw.core.JobDefinition;
 import io.jgw.core.JobName;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -678,7 +677,7 @@ public class LaunchController {
         return new TemplateView(t.id(), t.name(), link,
                 mode.lastLaunch() == null ? null : TemplateService.fillLabel(mode.lastLaunch()),
                 fill == null ? null : fill.sourceBatch(),
-                fill == null || fill.isEmpty() ? null : fill.summary(ZoneId.systemDefault()),
+                fill == null || fill.isEmpty() ? null : fill.summary(),
                 fill == null ? List.of() : changeLines(prepared, fill, views, removed), mode.fillError());
     }
 
@@ -724,7 +723,7 @@ public class LaunchController {
         }
         return new RerunView(kept.source().number(), kept.source().finished() == null, kept.kind().label(),
                 kept.positions(),
-                drift.isEmpty() ? null : drift.summary(ZoneId.systemDefault()), lines, removeLinks, dropped.size(),
+                drift.isEmpty() ? null : drift.summary(), lines, removeLinks, dropped.size(),
                 dropped.isEmpty() ? null : base);
     }
 

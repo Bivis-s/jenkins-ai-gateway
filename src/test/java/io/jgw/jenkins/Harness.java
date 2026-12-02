@@ -20,6 +20,7 @@ import io.jgw.core.OperationHandler;
 import io.jgw.core.OperationRequest;
 import io.jgw.core.OperationResult;
 import io.jgw.core.ParamValidator;
+import io.jgw.core.SecretLeakDetector;
 import io.jgw.core.SecretScanner;
 import io.jgw.core.ValidatedParams;
 import java.io.ByteArrayOutputStream;
@@ -48,6 +49,8 @@ final class Harness implements AutoCloseable {
     Limits limits = Limits.defaults();
     CancellationToken cancellation = new CancellationToken();
     String caPem;
+    /** Time budget of the next calls instead of the operation's own (to test deadlines), or {@code null}. */
+    java.time.Duration budget;
     /** Tracker of the most recent {@link #call}: did the handler start sending a POST? */
     MutationTracker lastMutations;
 
@@ -56,7 +59,7 @@ final class Harness implements AutoCloseable {
         for (OperationHandler h : List.of(new JobsListHandler(factory), new JobsGetHandler(factory),
                 new JobsResolveHandler(factory), new BuildsListHandler(factory), new BuildsGetHandler(factory),
                 new BuildsTriggerHandler(factory), new BuildsStopHandler(factory), new QueueGetHandler(factory),
-                new LogsGetHandler(factory), new ArtifactsListHandler(factory), new ArtifactsDownloadHandler(factory),
+                new LogsGetHandler(factory), new LogsDownloadHandler(factory), new ArtifactsListHandler(factory), new ArtifactsDownloadHandler(factory),
                 new TestsGetHandler(factory), new StagesListHandler(factory), new StagesLogHandler(factory))) {
             handlers.put(h.operationId(), h);
         }
@@ -94,17 +97,31 @@ final class Harness implements AutoCloseable {
         if (op.jobParam() != null) {
             rule = allowlist.require(req.job().orElseThrow(), op.requiredPermission(), op.jobParam());
         }
-        char[] token;
-        try {
-            token = endpoint.apiTokenCopy();
-        } catch (IllegalStateException destroyed) {
-            token = new char[0];
-        }
-        SecretScanner detector = new SecretScanner(List.of(token), List.of(AgentTokens.digest(AGENT_TOKEN)));
+        SecretLeakDetector detector = callDetector();
         OperationContext ctx = new OperationContext(endpoint, limits, allowlist, rule, detector,
                 new AgentPrincipal("test", "t1"), UUID.randomUUID().toString(),
-                Instant.now().plus(op.timeBudget(vp, limits)), cancellation, lastMutations = new MutationTracker());
+                Instant.now().plus(budget != null ? budget : op.timeBudget(vp, limits)), cancellation,
+                lastMutations = new MutationTracker());
         return handlers.get(opId).execute(req, ctx);
+    }
+
+    /**
+     * The detector of a call, as the API pipeline builds it: the vault's (Jenkins token, agent tokens) plus the
+     * endpoint's literals (the token and the Basic credential).
+     */
+    SecretLeakDetector callDetector() {
+        try {
+            char[] token = endpoint.apiTokenCopy();
+            return SecretLeakDetector.anyOf(new SecretScanner(List.of(token), List.of(AgentTokens.digest(AGENT_TOKEN))),
+                    SecretScanner.forEndpoint(endpoint, List.of()));
+        } catch (IllegalStateException destroyed) {
+            return new SecretScanner(List.of(), List.of(AgentTokens.digest(AGENT_TOKEN)));
+        }
+    }
+
+    /** Bytes held back at the live end of a running build's log by a call's detector (decision D12). */
+    int detectorHoldBack() {
+        return callDetector().holdBackBytes();
     }
 
     @SuppressWarnings("unchecked")

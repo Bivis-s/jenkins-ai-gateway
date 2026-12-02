@@ -17,8 +17,12 @@ import java.util.Objects;
  *   <li><b>Folder prefix</b>: {@code <folder>/**}, e.g. {@code a/b/**}; matches every <i>strict
  *       descendant</i> of folder {@code a/b} at any depth, but NOT the folder {@code a/b} itself
  *       (the folder is shown to the agent only as a navigation node, see {@link Allowlist#visibility}).</li>
- *   <li>No other wildcards: {@code *}, {@code **} in the middle, a bare {@code **}, regular expressions
- *       are rejected. The base part must be a valid {@link JobName}.</li>
+ *   <li><b>All jobs</b>: a bare {@value #ALL_JOBS}; a prefix rule rooted at the Jenkins root that matches every job at
+ *       any depth, including top-level jobs and jobs created later. It is the least specific rule: any other rule
+ *       covering a job decides instead (decision B8). It has no {@link #base()}.</li>
+ *   <li>No other wildcards: {@code *}, {@code **} in the middle ({@code a/**}{@code /b}), a leading
+ *       {@code **}{@code /x}, {@code /**} without a folder, regular expressions are rejected. The base part must be a
+ *       valid {@link JobName}.</li>
  * </ul>
  *
  * <h2>Rights</h2>
@@ -32,7 +36,7 @@ import java.util.Objects;
  * listed values (decisions B4, B5). Each list is non-empty, values are at most
  * {@value #MAX_VALUE_LENGTH} chars. Order is preserved for display.
  *
- * @param pattern              exact job name or {@code folder/**}
+ * @param pattern              exact job name, {@code folder/**} or {@code **}
  * @param read                 read right
  * @param trigger              trigger right (requires read)
  * @param stop                 stop right (requires read)
@@ -43,6 +47,8 @@ public record AllowRule(String pattern, boolean read, boolean trigger, boolean s
                         Map<String, List<String>> parameterConstraints, String note) {
 
     public static final String PREFIX_SUFFIX = "/**";
+    /** The pattern of the rule that covers every job (decision B8). */
+    public static final String ALL_JOBS = "**";
     public static final int MAX_CONSTRAINED_PARAMETERS = 50;
     public static final int MAX_VALUES_PER_PARAMETER = 100;
     public static final int MAX_VALUE_LENGTH = 4096;
@@ -76,9 +82,14 @@ public record AllowRule(String pattern, boolean read, boolean trigger, boolean s
         return of(pattern, false, false, false);
     }
 
-    /** {@code true} for {@code folder/**} patterns. */
+    /** {@code true} for {@code folder/**} patterns and for {@value #ALL_JOBS}. */
     public boolean isPrefix() {
-        return pattern.endsWith(PREFIX_SUFFIX);
+        return pattern.endsWith(PREFIX_SUFFIX) || isAllJobs();
+    }
+
+    /** {@code true} for the pattern {@value #ALL_JOBS}: a prefix rule rooted at the Jenkins root (decision B8). */
+    public boolean isAllJobs() {
+        return ALL_JOBS.equals(pattern);
     }
 
     /** {@code true} for exact-name patterns. */
@@ -86,13 +97,35 @@ public record AllowRule(String pattern, boolean read, boolean trigger, boolean s
         return !isPrefix();
     }
 
-    /** For an exact rule the job name; for a prefix rule the folder whose descendants it covers. */
+    /**
+     * For an exact rule the job name; for a prefix rule the folder whose descendants it covers.
+     *
+     * @throws IllegalStateException for {@value #ALL_JOBS}, whose base is the Jenkins root (check {@link #isAllJobs()})
+     */
     public JobName base() {
-        return base(pattern);
+        JobName base = base(pattern);
+        if (base == null) {
+            throw new IllegalStateException("The rule '**' has no base folder.");
+        }
+        return base;
+    }
+
+    /**
+     * How specific the rule is: {@link Integer#MAX_VALUE} for an exact rule, the depth of the base folder for
+     * {@code folder/**}, and 0 for {@value #ALL_JOBS}, the least specific rule.
+     */
+    public int specificity() {
+        if (isAllJobs()) {
+            return 0;
+        }
+        return isExact() ? Integer.MAX_VALUE : base().depth();
     }
 
     /** {@code true} if this rule's pattern covers {@code job} (ignoring rights). */
     public boolean covers(JobName job) {
+        if (isAllJobs()) {
+            return true;
+        }
         JobName b = base();
         return isPrefix() ? job.isDescendantOf(b) : job.equals(b);
     }
@@ -106,25 +139,26 @@ public record AllowRule(String pattern, boolean read, boolean trigger, boolean s
         };
     }
 
+    /** The base of a valid pattern; {@code null} for {@value #ALL_JOBS} (the Jenkins root). */
     private static JobName base(String pattern) {
         if (pattern.isEmpty()) {
             throw GatewayException.invalidArgument("pattern", "Pattern must not be empty.");
+        }
+        if (pattern.equals(ALL_JOBS)) {
+            return null;
         }
         String basePart = pattern;
         if (pattern.endsWith(PREFIX_SUFFIX)) {
             basePart = pattern.substring(0, pattern.length() - PREFIX_SUFFIX.length());
             if (basePart.isEmpty()) {
                 throw GatewayException.invalidArgument("pattern",
-                        "A bare '**' is not allowed; use a folder prefix such as 'team/**'.");
+                        "'/**' needs a folder in front, such as 'team/**'; write '**' alone for all jobs.");
             }
-        } else if (pattern.equals("**")) {
-            throw GatewayException.invalidArgument("pattern",
-                    "A bare '**' is not allowed; use a folder prefix such as 'team/**'.");
         }
         for (String segment : basePart.split("/", -1)) {
             if (segment.contains("*")) {
-                throw GatewayException.invalidArgument("pattern",
-                        "Wildcards are only allowed as a trailing '/**'; regular expressions are not supported.");
+                throw GatewayException.invalidArgument("pattern", "Wildcards are only allowed as a trailing '/**' "
+                        + "or as '**' alone (all jobs); regular expressions are not supported.");
             }
         }
         return JobName.parse(basePart, "pattern");

@@ -73,6 +73,7 @@ class UiBatchDownloadTest extends UiTestBase {
                         + "{\"relativePath\":\"out/app.jar\",\"fileName\":\"app.jar\"},"
                         + "{\"relativePath\":\"" + HOSTILE_PATH + "\",\"fileName\":\"x.txt\"}]}")
                 .on("GET", APP_PATH + "/41/consoleText", ex -> FakeJenkins.respond(ex, 200, "text/plain", "build log\n"))
+                .logState(APP_PATH + "/41", false)
                 .on("GET", APP_PATH + "/41/artifact/out/app.jar", ex -> {
                     ex.sendResponseHeaders(200, JAR.length);
                     try (OutputStream out = ex.getResponseBody()) {

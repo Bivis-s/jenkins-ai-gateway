@@ -21,6 +21,7 @@ import io.jgw.core.ParamDefinition;
 import io.jgw.core.ParamKind;
 import io.jgw.core.ParamSpec;
 import io.jgw.core.ParamType;
+import io.jgw.core.RiskClass;
 import io.jgw.history.JournalDetails;
 import io.jgw.history.JournalRow;
 import io.jgw.jenkins.FakeJenkins;
@@ -962,10 +963,11 @@ class BatchApiTest extends BatchStackTestBase {
                 + "\",\"name\":\"app\",\"buildable\":true}");
         jenkins.json(path(app) + "/41/api/json", "{\"number\":41,\"artifacts\":[]}");
         jenkins.on("GET", path(app) + "/41/consoleText", ex -> FakeJenkins.respond(ex, 200, "text/plain", "build log\n"));
+        jenkins.logState(path(app) + "/41", false);
         long n = launched("dl", List.of(run(app), run(job("later"))));
         finished(n, 1, RunStatus.SUCCESS, 41);
         enable(List.of("logs.get"));
-        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), List.of("artifacts.download"), false);
+        setOperations(List.of("artifacts.download"), false);
 
         error(apiGet("/batches/archive?batch=" + n + "&logs=false"), 400, "INVALID_ARGUMENT");
         assertThat(error(apiGet("/batches/archive?batch=" + n + "&run=3"), 400, "INVALID_ARGUMENT").get("field")
@@ -987,6 +989,64 @@ class BatchApiTest extends BatchStackTestBase {
         });
     }
 
+    /**
+     * Decision C29, invariant 1: a parameter value that contains the Jenkins token is stored and sent as it is, but
+     * the journal record and the batch page show a placeholder in its place.
+     */
+    @Test
+    void aParameterValueWithTheJenkinsTokenIsNeitherJournaledNorShown() throws Exception {
+        rule(job("app"), true, true, false);
+        rule(job("ro"), true, false, false);
+        define(job("app"), true, 811, sJson("BRANCH", "main"));
+        JsonNode e = error(apiPost("/batches/create", "{\"runs\":[{\"job\":\"" + job("app")
+                + "\",\"parameters\":{\"BRANCH\":\"x" + JENKINS_TOKEN + "\"}},{\"job\":\"" + job("ro") + "\"}]}"),
+                403, "FORBIDDEN");
+        long draft = newestBatch();
+        assertThat(e.get("message").asString()).contains("draft #" + draft);
+        // unchanged: the value is stored as it was given (a launch sends exactly it)
+        assertThat(store.values(draft, 1).values()).containsEntry("BRANCH", "x" + JENKINS_TOKEN);
+        // the journal record has the placeholder, in the document and everywhere else
+        List<JournalRow> rows = journalRows(draft, "batches.create", 1);
+        assertThat(rows).hasSize(1);
+        JournalDetails d = journal.details(rows.getFirst().id());
+        assertThat(d.document()).contains("(withheld: contains the Jenkins token or an agent token)")
+                .contains("\"BRANCH\"").doesNotContain(JENKINS_TOKEN);
+        assertThat(d.toString() + rows.getFirst()).doesNotContain(JENKINS_TOKEN);
+        // and so has the page on which the administrator reviews the draft
+        String html = page(adminSession(), "/batches/" + draft);
+        assertThat(html).contains("(withheld: contains the Jenkins token or an agent token)").doesNotContain(JENKINS_TOKEN);
+        assertThat(upstream()).as("a draft is saved without any Jenkins request").isEmpty();
+    }
+
+    @Test
+    void aLogLeftOutOfTheArchiveForASecretCountsAsAWithheldResponse() throws Exception {
+        rule(folder + "/**", true, false, false);
+        String app = job("app");
+        jenkins.json(path(app) + "/api/json", "{\"_class\":\"hudson.model.FreeStyleProject\",\"fullName\":\"" + app
+                + "\",\"name\":\"app\",\"buildable\":true}");
+        jenkins.json(path(app) + "/41/api/json", "{\"number\":41,\"artifacts\":[]}");
+        jenkins.on("GET", path(app) + "/41/consoleText",
+                ex -> FakeJenkins.respond(ex, 200, "text/plain", "guess " + JENKINS_TOKEN + "\n"));
+        jenkins.logState(path(app) + "/41", false);
+        long n = launched("dl", List.of(run(app)));
+        finished(n, 1, RunStatus.SUCCESS, 41);
+        enable(List.of("logs.get"));
+
+        // the archive is delivered, without the log; each such file counts like a withheld response (C16)
+        for (int i = 0; i < 5; i++) {
+            MvcResult r = apiGet("/batches/archive?batch=" + n);
+            assertThat(r.getResponse().getStatus()).as(UiTestBase.body(r)).isEqualTo(200);
+            Map<String, byte[]> zip = unzip(r.getResponse().getContentAsByteArray());
+            assertThat(zip.keySet()).noneMatch(k -> k.endsWith("/console.log"));
+            assertThat(new String(r.getResponse().getContentAsByteArray(), StandardCharsets.ISO_8859_1))
+                    .doesNotContain(JENKINS_TOKEN);
+        }
+        jenkins.clearRequests();
+        error(apiGet("/batches/archive?batch=" + n), 429, "RATE_LIMITED");
+        error(apiGet("/batches/describe?batch=" + n), 429, "RATE_LIMITED");
+        assertThat(upstream()).isEmpty();
+    }
+
     @Test
     void downloadNeverHoldsLogsOrArtifactsWhoseOwnOperationIsDisabled() throws Exception {
         rule(folder + "/**", true, false, false);
@@ -996,12 +1056,12 @@ class BatchApiTest extends BatchStackTestBase {
         jenkins.json(path(app) + "/41/api/json", "{\"number\":41,\"artifacts\":[{\"relativePath\":\"out/a.txt\","
                 + "\"fileName\":\"a.txt\"}]}");
         jenkins.on("GET", path(app) + "/41/consoleText", ex -> FakeJenkins.respond(ex, 200, "text/plain", "build log\n"));
+        jenkins.logState(path(app) + "/41", false);
         jenkins.on("GET", path(app) + "/41/artifact/out/a.txt", ex -> FakeJenkins.respond(ex, 200,
                 "application/octet-stream", "artifact"));
         long n = launched("dl", List.of(run(app)));
         finished(n, 1, RunStatus.SUCCESS, 41);
-        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), List.of("logs.get", "artifacts.download"),
-                false);
+        setOperations(List.of("logs.get", "artifacts.download"), false);
 
         // nothing that may be returned: refused before any Jenkins request
         JsonNode logsOnly = error(apiGet("/batches/archive?batch=" + n), 400, "INVALID_ARGUMENT");
@@ -1026,7 +1086,7 @@ class BatchApiTest extends BatchStackTestBase {
 
         // logs allowed, artifacts not: the artifact is listed as skipped and never requested
         enable(List.of("logs.get"));
-        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), List.of("artifacts.download"), false);
+        setOperations(List.of("artifacts.download"), false);
         jenkins.clearRequests();
         MvcResult r2 = apiGet("/batches/archive?batch=" + n + "&artifact=out/a.txt");
         assertThat(r2.getResponse().getStatus()).as(UiTestBase.body(r2)).isEqualTo(200);
@@ -1053,9 +1113,10 @@ class BatchApiTest extends BatchStackTestBase {
     // ------------------------------------------------------------------------------- policy and separation
 
     @Test
-    void enablingAllReadsNeverEnablesTheMutatingBatchOperations() throws Exception {
-        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), BATCH_OPERATIONS, false);
-        vault.enableAllReadOperations(PASSWORD.toCharArray(), revision());
+    void enablingEveryReadOperationNeverEnablesTheMutatingBatchOperations() throws Exception {
+        setOperations(BATCH_OPERATIONS, false);
+        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), RiskClass.READ,
+                OperationCatalog.all().stream().filter(d -> d.riskClass() == RiskClass.READ).map(d -> d.id()).toList(), true);
         Map<String, Boolean> state = new LinkedHashMap<>();
         for (VaultView.OperationView o : view().operations()) {
             state.put(o.id(), o.enabled());
@@ -1117,7 +1178,7 @@ class BatchApiTest extends BatchStackTestBase {
 
     @Test
     void disabledBatchOperationsAreRefusedBeforeAnythingElse() throws Exception {
-        vault.setOperationsEnabled(PASSWORD.toCharArray(), revision(), BATCH_OPERATIONS, false);
+        setOperations(BATCH_OPERATIONS, false);
         rule(folder + "/**", true, true, true);
         long n = launched("off", List.of(run(job("app"))));
         for (String g : List.of("/batches/params?job=" + job("app"), "/batches", "/batches/describe?batch=" + n,

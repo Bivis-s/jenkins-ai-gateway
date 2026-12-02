@@ -12,10 +12,12 @@ import java.util.Set;
  *
  * <h2>Matching semantics</h2>
  * <ol>
- *   <li>Candidate rules for a job are the exact rule with the same name and every prefix rule
- *       {@code F/**} where the job is a strict descendant of {@code F}.</li>
+ *   <li>Candidate rules for a job are the exact rule with the same name, every prefix rule
+ *       {@code F/**} where the job is a strict descendant of {@code F}, and the rule {@code **} (all jobs, rooted at
+ *       the Jenkins root, decision B8).</li>
  *   <li>The <b>most specific</b> candidate wins: an exact rule beats any prefix; among prefixes the one
- *       with more segments wins. (Patterns are unique, so there are never ties.)</li>
+ *       with more segments wins; {@code **} is the least specific rule. (Patterns are unique, so there are never
+ *       ties.) See {@link AllowRule#specificity()}.</li>
  *   <li>Rights are <b>not merged</b>: only the winning rule's rights count.</li>
  *   <li>A winning rule without {@code read} excludes the job, even if a broader prefix would allow it.</li>
  *   <li>An exclusion prefix {@code F/**} (no {@code read}) also excludes the item {@code F} itself when {@code F}
@@ -91,14 +93,14 @@ public final class Allowlist {
         int bestScore = -1;
         AllowRule excludedSubtree = null;
         for (AllowRule r : rules) {
-            if (r.isPrefix() && !r.read() && r.base().equals(job)) {
+            if (r.isPrefix() && !r.isAllJobs() && !r.read() && r.base().equals(job)) {
                 excludedSubtree = r; // "job/**" without read: the job is the root of an excluded subtree
             }
             if (!r.covers(job)) {
                 continue;
             }
-            // exact rules outrank every prefix; prefixes rank by depth of their base folder
-            int score = r.isExact() ? Integer.MAX_VALUE : r.base().depth();
+            // exact rules outrank every prefix; prefixes rank by depth of their base folder, "**" (depth 0) last
+            int score = r.specificity();
             if (score > bestScore) {
                 best = r;
                 bestScore = score;
@@ -135,14 +137,15 @@ public final class Allowlist {
     /**
      * {@code true} if {@code folder} is not itself readable but lies above a rule that grants read: it is a
      * strict ancestor of an exact readable rule's job, or an ancestor-or-self of a readable prefix rule's
-     * base folder. Such folders are shown as navigation nodes only ({@code jobs.list}, decision C9).
+     * base folder. Such folders are shown as navigation nodes only ({@code jobs.list}, decision C9). A readable
+     * {@code **} makes no folder a navigation node: it covers the folders themselves (decision B8).
      */
     public boolean isNavigationFolder(JobName folder) {
         if (allows(folder, Permission.READ)) {
             return false;
         }
         for (AllowRule r : rules) {
-            if (!r.read()) {
+            if (!r.read() || r.isAllJobs()) {
                 continue;
             }
             JobName base = r.base();
@@ -157,8 +160,9 @@ public final class Allowlist {
     /**
      * The rule that decides today about the items {@code added} would decide about if it were added: for an exact rule
      * the rule that {@link #match matches} its job; for a prefix rule {@code F/**} the most specific existing prefix rule
-     * that covers the descendants of {@code F} (deeper existing rules keep deciding about their own items, rights are
-     * not merged). Empty when no rule covers those items. A grant uses this to make sure that a new rule only adds
+     * that covers the descendants of {@code F}, {@code **} included (deeper existing rules keep deciding about their own
+     * items, rights are not merged). Empty when no rule covers those items, and for {@code **} itself (no broader rule
+     * exists). A grant uses this to make sure that a new rule only adds
      * rights: it must keep the parameter constraints of the rule it takes over from.
      */
     public Optional<AllowRule> ruleSupersededBy(AllowRule added) {
@@ -166,10 +170,14 @@ public final class Allowlist {
         if (added.isExact()) {
             return match(added.base());
         }
+        if (added.isAllJobs()) {
+            return Optional.empty();
+        }
         JobName base = added.base();
         AllowRule best = null;
         for (AllowRule r : rules) {
-            if (r.isPrefix() && base.isDescendantOf(r.base()) && (best == null || r.base().depth() > best.base().depth())) {
+            if (r.isPrefix() && (r.isAllJobs() || base.isDescendantOf(r.base()))
+                    && (best == null || r.specificity() > best.specificity())) {
                 best = r;
             }
         }

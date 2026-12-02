@@ -27,6 +27,7 @@
             (8 folder levels, 20 000 items); some matches may be missing.</p>
         <p th:if="${asAgent}" class="small text-muted">Showing only what the agent can see.</p>
         <p th:if="${search.rows().isEmpty()}" class="text-muted">No item matches.</p>
+        <div class="table-responsive" th:if="${!search.rows().isEmpty()}">
         <table class="table table-sm align-middle" th:unless="${search.rows().isEmpty()}">
             <thead><tr><th>Name</th><th>Kind</th><th>Agent</th><th></th></tr></thead>
             <tbody>
@@ -42,7 +43,7 @@
                     <th:block th:unless="${row.container()}">
                         <span class="badge text-bg-warning" th:if="${row.ability().kind().name() == 'DISABLED_WARN'}"
                               th:title="${row.ability().reason()}">disabled</span>
-                        <div class="small text-muted" th:if="${row.ability().shownDisabled()}"
+                        <div class="small text-muted text-prose" th:if="${row.ability().shownDisabled()}"
                              th:text="${row.ability().reason()}">Can't run from the gateway.</div>
                     </th:block>
                 </td>
@@ -74,6 +75,7 @@
             </tr>
             </tbody>
         </table>
+        </div>
     </th:block>
 
     <!--/* ---------------------------------------------------------------- one folder level */-->
@@ -109,6 +111,7 @@
             folder.</div>
 
         <p th:if="${browse.rows().isEmpty()}" class="text-muted">No items to show in this folder.</p>
+        <div class="table-responsive" th:if="${!browse.rows().isEmpty()}">
         <table class="table table-sm align-middle" th:unless="${browse.rows().isEmpty()}" id="job-table">
             <thead><tr><th>Name</th><th>Last build</th><th>Agent</th><th></th></tr></thead>
             <tbody>
@@ -125,7 +128,7 @@
                         <span th:text="${row.item().name()}">job</span>
                         <span class="badge text-bg-warning" th:if="${row.ability().kind().name() == 'DISABLED_WARN'}"
                               th:title="${row.ability().reason()}">disabled</span>
-                        <div class="small text-muted" th:if="${row.ability().shownDisabled()}"
+                        <div class="small text-muted text-prose" th:if="${row.ability().shownDisabled()}"
                              th:text="${row.ability().reason()}">Can't run from the gateway.</div>
                     </th:block>
                 </td>
@@ -166,6 +169,7 @@
             </tr>
             </tbody>
         </table>
+        </div>
         <p class="small text-muted mb-1" th:if="${browse.truncated()}">Jenkins listed the maximum of 2000 items for this
             folder; more may exist. Use the search.</p>
         <p class="small text-muted mb-1" th:if="${browse.hiddenByDisplay() > 0}">

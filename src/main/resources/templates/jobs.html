@@ -4,7 +4,8 @@
 <body>
 <nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
 <main class="container">
-    <h1 class="h3 mb-3">Job access</h1>
+    <h1 class="h3 mb-3">Agent</h1>
+    <ul th:replace="~{fragments/layout :: agentTabs('access')}"></ul>
     <div th:replace="~{fragments/layout :: alerts}"></div>
     <p id="access-intro">The agent sees no job until a rule here allows it. A rule says <strong>which jobs</strong> and
         <strong>what the agent may do with them</strong>.</p>
@@ -21,13 +22,15 @@
             <tbody>
             <tr th:if="${rules.isEmpty()}"><td colspan="7" class="text-muted">No rules: the agent sees no jobs.</td></tr>
             <tr th:each="row : ${rules}" th:with="r=${row.rule()}">
-                <td class="mono text-break-all" th:text="${r.pattern()}">a/b/**</td>
+                <td class="mono text-break-all"><th:block th:text="${r.pattern()}">a/b/**</th:block><span
+                        th:if="${r.isAllJobs() and r.read()}" class="badge text-bg-danger ms-2 all-jobs-badge"
+                        title="This rule gives the agent access to all Jenkins jobs, now and in the future">all jobs</span></td>
                 <td th:unless="${r.read()}" colspan="3" class="rule-hidden fw-semibold" title="A rule without rights: these jobs are hidden from the agent">hidden</td>
                 <td th:if="${r.read()}">yes</td>
                 <td th:if="${r.read()}" th:text="${r.trigger()} ? 'yes' : '-'" th:classappend="${r.trigger()} ? 'text-danger fw-semibold'">-</td>
                 <td th:if="${r.read()}" th:text="${r.stop()} ? 'yes' : '-'" th:classappend="${r.stop()} ? 'text-danger fw-semibold'">-</td>
                 <td><pre class="description mono" th:text="${row.constraintsText()}"></pre></td>
-                <td class="text-break-all" th:text="${r.note()}">note</td>
+                <td class="text-prose" th:text="${r.note()}">note</td>
                 <td><a class="btn btn-outline-secondary btn-sm" th:href="@{/agent/access/edit(pattern=${r.pattern()})}">Edit / delete</a></td>
             </tr>
             </tbody>

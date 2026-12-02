@@ -49,7 +49,7 @@ public class StagesLogHandler extends JenkinsOperationHandler {
         Selected selected = select(run, request.params().string("stage").orElse(null),
                 request.params().string("stageName").orElse(null));
         String stage = selected.id();
-        StageText log = read(s, job, run.number(), stage, maxBytes);
+        StageText log = read(s, job, run.number(), stage, maxBytes, Stages.finished(run.describe()));
         byte[] body = log.body();
         Map<String, String> h = new LinkedHashMap<>();
         h.put(GatewayHeaders.STAGE_ID, stage);
@@ -73,8 +73,16 @@ public class StagesLogHandler extends JenkinsOperationHandler {
      * {@value #MAX_NODES}) in order, each node's {@code wfapi/log} cleaned like {@code logs.get}, keeping only the last
      * {@code maxBytes}. The caller must have checked that {@code stage} is one of the build's stages
      * ({@link #select}). Shared by {@code stages.log} and the admin UI's stage log ({@link JenkinsPortImpl#stageLog}).
+     *
+     * <p>Cut ends of a node's text never carry part of a secret (decision D12): when Jenkins sends only the end of a
+     * long node log ({@code hasMore}), its first, partial line is left out (it may begin inside a secret); and of a
+     * node that is still running (neither the build, from {@code wfapi/describe} read earlier, nor the node, from the
+     * stage's {@code wfapi/describe} read before its log, has a final status) the bytes that
+     * {@link io.jgw.core.SecretLeakDetector#holdBack} names at the end of its text are held back.
+     *
+     * @param runFinished the build's {@code wfapi/describe} status, read before the logs, is final
      */
-    static StageText read(JenkinsSession s, JobName job, int number, String stage, int maxBytes) {
+    static StageText read(JenkinsSession s, JobName job, int number, String stage, int maxBytes, boolean runFinished) {
         JsonNode stageNode = s.getJson(Stages.nodePath(job, number, stage) + "/wfapi/describe",
                 "The build has no stage with this id.");
         boolean truncated = false;
@@ -96,10 +104,14 @@ public class StagesLogHandler extends JenkinsOperationHandler {
             if (log == null) {
                 continue;
             }
+            String text = Json.text(log, "text");
             if (Json.bool(log, "hasMore")) {
                 truncated = true;
+                text = withoutFirstLine(text); // Jenkins sent only the end of the node's log
             }
-            String text = Json.text(log, "text");
+            if (!runFinished && !Stages.finished(flow)) {
+                text = withoutLiveEnd(s, text);
+            }
             if (text == null || text.isEmpty()) {
                 continue;
             }
@@ -123,6 +135,32 @@ public class StagesLogHandler extends JenkinsOperationHandler {
         byte[] body = LogText.utf8Capped(sb.toString(), maxBytes, capped);
         s.requireNoSecret(body, 0, body.length);
         return new StageText(body, truncated || cut[0] || capped[0]);
+    }
+
+    /**
+     * The text after its first line feed (empty if there is none): Jenkins cut the start of a long node log at an
+     * arbitrary character, possibly inside a secret, and the gateway does not pass on the rest of that line.
+     */
+    static String withoutFirstLine(String text) {
+        if (text == null) {
+            return null;
+        }
+        int lf = text.indexOf('\n');
+        return lf < 0 ? "" : text.substring(lf + 1);
+    }
+
+    /**
+     * The text of a running node without the bytes that may be the beginning of a secret the build is printing right
+     * now ({@link JenkinsSession#holdBack}, on the UTF-8 bytes the scanner sees), ending where
+     * {@link ConsoleLog#liveEnd} allows. They come in a later call, completed by the rest of the output.
+     */
+    static String withoutLiveEnd(JenkinsSession s, String text) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        byte[] b = text.getBytes(StandardCharsets.UTF_8);
+        int end = ConsoleLog.liveEnd(b, b.length - s.holdBack(b, 0, b.length));
+        return new String(b, 0, end, StandardCharsets.UTF_8);
     }
 
     /** At most this many stages are listed in an error hint. */

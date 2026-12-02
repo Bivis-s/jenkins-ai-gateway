@@ -231,7 +231,7 @@ class UiAdminHardeningTest extends UiTestBase {
             assertThat(r.getResponse().getRedirectedUrl()).contains("/unlock");
             // and a state-changing form of that session is refused too
             VaultView before = view();
-            MvcResult post = mvc.perform(post("/agent/operations/enable-read").session(admin).with(csrf())
+            MvcResult post = mvc.perform(post("/agent/operations/disable-all").session(admin).with(csrf())
                     .param("revision", Long.toString(before.revision())).param("masterPassword", PASSWORD)).andReturn();
             assertThat(post.getResponse().getStatus()).isIn(302, 403);
             assertThat(view()).isEqualTo(before);

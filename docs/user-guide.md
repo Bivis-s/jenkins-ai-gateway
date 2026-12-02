@@ -20,9 +20,10 @@ vault, the Jenkins connection, the enabled operations, the agent tokens and the 
   to see the deciding rule. **View as agent** lists only what an agent can see.
 - **Open in Jenkins** opens the job in a new tab (set the browser URL under Settings -> Jenkins connection if your browser uses
   another address).
-- A job that is disabled in Jenkins, or has [parameters the gateway cannot send](#parameters-the-gateway-cannot-send),
-  is marked, and its Run and Add to batch buttons are disabled with the reason. In search results only the first
-  matching jobs are checked; for the others, open the job's folder to run it.
+- A job with [parameters the gateway cannot send](#parameters-the-gateway-cannot-send) is marked, and its Run and
+  Add to batch buttons are disabled with the reason. A job that is disabled in Jenkins is marked too; it can still be
+  added, and its run will be skipped. In search results only the first matching jobs are checked; for the others, open
+  the job's folder to run it.
 
 Browsing needs only the signed-in session: it only reads Jenkins. These reads share the concurrency limit with agent
 calls and are not journaled.
@@ -82,15 +83,16 @@ concurrency limit.
 ### Delay between runs
 
 A batch can be launched with a **delay between runs** (1 to 3600 seconds). Its runs are then sent one at a time, in
-the order of the batch (position 1, 2, 3, ..., across all jobs), not in parallel.
+the order of the batch (position 1, 2, 3, ..., across all jobs), not in parallel. This spreads the load on Jenkins
+and avoids peaks.
 
 On the launch form (every kind: a job, the cart, a template, a rerun with changes, a draft) tick **Delay between runs**
 and enter the seconds. Unticked means no delay, whatever the field holds; ticked needs a whole number from 1 to 3600,
 otherwise nothing is launched and the form comes back with the error. The form opens:
 
-- ticked, with the **default delay**, when it has at least the number of runs set under **Settings -> Batches**
-  ("Propose a delay from this many runs", default 10; "Default delay", default 60 seconds; the "?" next to the field
-  links there). With fewer runs it opens unticked, the field showing the default delay;
+- ticked, with the **suggested delay**, when it has at least the number of runs set under **Settings -> Batches**
+  ("Suggest a delay for batches with at least", default 10 runs; "Suggested delay", default 60 seconds; the "?" next
+  to the field links there). With fewer runs it opens unticked, the field showing the suggested delay;
 - for a **draft** the agent saved with a delay: ticked with the agent's value ("Delay between runs requested by the
   agent: 60s"), whatever the number of runs. The value on the form wins: change it or untick it before launching;
 - a rerun or a template launch never takes the delay of the source batch; only the number of runs counts.
@@ -186,10 +188,11 @@ and links to its log. Stages need the Pipeline Stage View plugin in Jenkins.
   the queue item and the run's own Rerun button. The open rows stay open while the page refreshes (until it reloads).
   Without JavaScript all detail rows are shown.
 
-**Stage log** pages show the end of one stage's log, read from Jenkins when you open them.
+**Stage log** pages show the end of one stage's log, read from Jenkins when you open them. Of a step that is still
+running, the last few bytes appear only on a later visit ([why](security.md#known-limits-and-accepted-risks)).
 
-**Tracking.** The gateway follows unfinished batches by itself, whether or not the page is open, at the poll interval
-(Settings, **Batches**). An open page refreshes from the gateway's own storage, never from Jenkins, and reloads once
+**Tracking.** The gateway follows unfinished batches by itself, whether or not the page is open, at the **Poll
+interval** (Settings, **Batches**). An open page refreshes from the gateway's own storage, never from Jenkins, and reloads once
 when the batch starts, is stopped or finishes. Tracking pauses while the vault is locked and continues after the
 unlock. A run that cannot be found again becomes "unknown". Tracking never starts a build again.
 
@@ -243,7 +246,7 @@ it (with **Grant access…** where it cannot). **Check the jobs in Jenkins** lis
 
 **Download…** on a launched batch (also while it runs) opens a table with one row per file and one column per run. The
 first row is the console log; the others are the artifact paths that Jenkins lists. Tick the cells you want (by
-default every console log; a running build gives its log so far) and press **Download zip**. With JavaScript, row and column boxes, **Logs only**, **All
+default every console log; a running build gives its log so far, without its last few bytes) and press **Download zip**. With JavaScript, row and column boxes, **Logs only**, **All
 artifacts**, **Everything**, **Clear** and a filter help with the selection.
 
 The archive is streamed from Jenkins; the gateway stores nothing:
@@ -264,8 +267,10 @@ Downloading needs only the signed-in session.
 ## Batches screen
 
 The **Batches** screen lists every batch, drafts first, with its status, source (the UI or the agent token), times and
-a run summary such as "3 ✓ · 1 ✗ · 1 skipped" (for a draft: "2 not launched"). Filter by status, source or a text in the batch or job name. Batches are
-kept until you delete them.
+a run summary such as "3 ✓ · 1 ✗ · 1 skipped" (for a draft: "2 not launched"). A draft is marked **for review** when
+the agent sent it for review on purpose, or "agent lacked rights" when it was saved because the agent could not launch
+it ([drafts](#batches-and-drafts-created-by-an-agent)). Filter by status, source or a text in the batch or job name.
+Batches are kept until you delete them.
 
 **Delete** (on the batch page) removes the batch and its stored values from the gateway, never builds in Jenkins. It is
 refused while the batch is running.
@@ -273,13 +278,21 @@ refused while the batch is running.
 ## Batches and drafts created by an agent
 
 This matters only if you enabled the agent's batch operations. `batches.params`, `batches.list`, `batches.get`,
-`batches.download` and `templates.list` only read; `batches.create`, `batches.rerun` and `batches.stop` must each be
-enabled on their own. The agent's rights follow the Job access rules, job by job:
+`batches.download` and `templates.list` only read. `batches.draft` sends nothing to Jenkins either, so it is a read
+operation too, but it stores drafts in the gateway for you (see below); you enable it in the Read section.
+`batches.create`, `batches.rerun` and `batches.stop` are mutating operations: enabling read operations leaves them
+off, and you enable them yourself in the Mutating section. The agent's rights follow the
+Job access rules, job by job:
 
 - It sees a batch or template only if it may read **every** job in it; other batches are answered as if they did not
   exist.
 - To start or rerun a batch it needs read and trigger on every job. Otherwise nothing is sent and the batch is saved
   as a **draft** for you (source "Agent: <token name>"), up to "Unlaunched agent drafts per token".
+- With `batches.draft` it sends you a batch for review on purpose: it needs read on every job (not trigger), every value
+  is checked against the job definitions (and the allowed values of a rule that also grants trigger), nothing is sent
+  to Jenkins and no hourly trigger entry is used. The draft counts against the same "Unlaunched agent drafts per
+  token". Enable `batches.draft` and leave `batches.create` disabled for a **drafts only** mode: the agent prepares
+  batches, and only you start them.
 - To stop a batch it needs the stop right on every job.
 - The batch must fit in the hourly trigger limit (one entry per run), shared with `builds.trigger`.
 
@@ -292,19 +305,29 @@ once, the agent's call returns without waiting for the others, every later send 
 policy and takes its own hourly entry, and the 30-minute limit applies. `batches.get` shows the agent which runs are
 still waiting and when they are expected. A draft keeps the delay the agent asked for; when you launch the draft, the
 delay you choose (on the draft page for Launch once, or on the launch form) is the one used. The agent is told to set
-a delay when a batch has at least as many runs as "Delay between runs proposed from", using "Default delay between
-runs" (Settings, Batches tab; 10 runs and 60 seconds unless you changed them), unless you asked it otherwise. It reads both values with `me.get`; if `me.get` is disabled,
+a delay when a batch has at least as many runs as "Suggest a delay for batches with at least", using "Suggested
+delay" (Settings, Batches tab; 10 runs and 60 seconds unless you changed them), unless you asked it otherwise. It reads both values with `me.get`; if `me.get` is disabled,
 it has to ask you. They are a recommendation only: the gateway does not enforce a delay.
 
-**Drafts.** A draft's page lists every run with the values the agent chose and why the agent could not launch it.
-**Launch once** (master password or launch window) checks the values against the current job definitions and launches
-the draft as it is, with the delay between runs chosen on the page; if a value no longer fits, the launch form opens with the problems. **Change values** opens the
-form directly. Launching a draft gives the agent no rights.
+**Drafts.** A draft's page says why it exists: "Sent for review by agent <token name>" for a draft from
+`batches.draft`, or that the agent saved it without launching it, with the jobs it has no trigger right on. It lists
+every run with the values the agent chose; a character that cannot be seen or that reorders the text (a zero-width
+space, a direction override, a control character) is written out as `<U+200B>`, so what you read is what is sent.
+**Launch once** (master password or launch window) checks the values against
+the current job definitions and launches the draft as it is, with the delay between runs chosen on the page; if a value
+no longer fits, the launch form opens with the problems. **Change values** opens the form directly. Launching a draft
+gives the agent no rights, and it runs with your authority: the agent's trigger right and the allowed parameter values
+of a rule do not limit it, so check the jobs and values before you launch
+([accepted risk](security.md#known-limits-and-accepted-risks)). The agent cannot launch, rerun, stop or download a draft.
 
 **Grant access** (on a draft, a template, or next to "Hidden from agent") shows the rules that would give the agent the
 missing rights: one exact rule per job, or one `folder/**` rule with the number of other items it would also cover. New
 rules copy the allowed parameter values and note of the rule that currently decides; an existing rule only gets the
-missing right. What is shown is exactly what is stored. It is a policy change: it always asks for the master password, never the launch
+missing right. When the agent needs to start builds (a draft or a template), the rules also get the stop right, so
+that the agent can stop what it starts; the page says so, and the stop right covers any running build of those jobs,
+including builds the agent did not start ([accepted risk](security.md#known-limits-and-accepted-risks)). A job the
+agent can already start but not stop is not offered; tick "Stop builds" in its rule on the Job access page if you
+want that. What is shown is exactly what is stored. It is a policy change: it always asks for the master password, never the launch
 window.
 
 ## Damaged batches and templates
@@ -336,7 +359,7 @@ decision about batches, never one per page view or poll:
 | `batch.launch` | Launch from the UI (an agent launch is its `batches.create` record); with a delay between runs, written once the first run was handled | yes |
 | `batch.run.send` | A later run of a batch with a delay was sent, or not sent with the reason (one record for runs ended together) | yes |
 | `batch.resume` | A batch with a delay is continued after an unlock or restart | yes |
-| `batch.draft` | An agent lacked rights and a draft was saved (inside the `batches.create` record) | yes |
+| `batch.draft` | A draft was saved for an agent: it lacked rights (inside the `batches.create` or `batches.rerun` record) or sent it for review (inside the `batches.draft` record, marked `forReview`) | yes |
 | `batch.rerun` | Rerun from the UI, with the source batch and the changes found | yes |
 | `batch.stop` | Stop batch | yes |
 | `batch.finished` | A batch reached its final status (source `gateway`) | no |

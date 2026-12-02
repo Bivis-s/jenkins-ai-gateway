@@ -222,7 +222,9 @@ class UiLaunchTest extends UiTestBase {
         assertThat(adminSessions.launchWindowLeft(admin)).isPresent();
         String home = flat(page(admin, "/"));
         assertThat(home).contains("id=\"launch-window\"").contains("Launches confirmed")
-                .contains("min left").contains("End now");
+                .contains("min left").contains("End now")
+                .as("the status and End now stay on one line: no separator is left dangling")
+                .contains("class=\"d-flex align-items-center gap-1 text-light small text-nowrap\" id=\"launch-window\"");
 
         String batchPage = flat(page(admin, "/batches/" + n));
         assertThat(batchPage).contains("id=\"batch-runs\"").contains(APP).contains("/history?batch=" + n);
@@ -395,6 +397,19 @@ class UiLaunchTest extends UiTestBase {
                 .doesNotContain("name=\"v.j:" + APP + ":BRANCH\"");
         Matcher m = FORM_KEY.matcher(launch);
         assertThat(m.find()).isTrue();
+        // the note is computed from the values each time the form is rendered (not live while typing): a form
+        // rendered again with a per-run value that makes the runs differ no longer shows it (an invalid delay
+        // re-renders the form with the posted values; nothing is launched)
+        String same = flat(body(mvc.perform(post("/launch").session(admin).with(csrf()).param("source", "cart")
+                .param("run", APP, APP).param("formKey", m.group(1)).param("v.s:BRANCH", "main")
+                .param("delay", "true").param("delaySeconds", "0").param("masterPassword", PASSWORD)).andReturn()));
+        assertThat(same).contains("Nothing was launched").contains("2 identical runs of launch/app");
+        String differ = flat(body(mvc.perform(post("/launch").session(admin).with(csrf()).param("source", "cart")
+                .param("run", APP, APP).param("formKey", m.group(1)).param("v.s:BRANCH", "main")
+                .param("o.2.s:BRANCH", "other").param("delay", "true").param("delaySeconds", "0")
+                .param("masterPassword", PASSWORD)).andReturn()));
+        assertThat(differ).contains("Nothing was launched").doesNotContain("identical runs");
+        assertThat(jenkins.requests("POST")).isEmpty();
         MvcResult r = mvc.perform(post("/launch").session(admin).with(csrf()).param("source", "cart")
                 .param("run", APP, APP).param("formKey", m.group(1)).param("v.s:BRANCH", "main")
                 .param("masterPassword", PASSWORD)).andReturn();

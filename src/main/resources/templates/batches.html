@@ -41,7 +41,7 @@
         Jenkins: untrusted text, shown as text. History is kept until a batch is deleted.</p>
     <div class="table-responsive">
         <table class="table table-sm align-middle small" id="batches">
-            <thead><tr><th>#</th><th>Created</th><th>Name</th><th>Status</th><th>Source</th><th>Duration</th>
+            <thead><tr><th>#</th><th>Created (UTC)</th><th>Name</th><th>Status</th><th>Source</th><th>Duration</th>
                 <th>Runs</th></tr></thead>
             <tbody>
             <tr th:if="${rows.isEmpty()}"><td colspan="7" class="text-muted">No batches.</td></tr>
@@ -54,7 +54,12 @@
                           title="The stored data of this batch failed the integrity check; its job names may be forged.">damaged</span>
                     <span th:if="${b.rerunOf() != null}" class="text-muted" th:text="${'· rerun of #' + b.rerunOf()}">· rerun of #1</span></td>
                 <td><span class="badge" th:classappend="${b.isDraft() ? 'text-bg-warning' : badges.batch(b.status())}"
-                          th:text="${b.status()}">SUCCESS</span></td>
+                          th:text="${b.status()}">SUCCESS</span>
+                    <span th:if="${b.isForReview()}" class="badge text-bg-info" th:id="${'batch-review-' + b.number()}"
+                          title="The agent sent this batch for your review with batches.draft.">for review</span>
+                    <span th:if="${b.isDraft() and !b.isForReview()}" class="badge text-bg-secondary"
+                          th:id="${'batch-refused-' + b.number()}"
+                          title="Saved as a draft because the agent may not launch every job of it.">agent lacked rights</span></td>
                 <td class="text-break-all" th:text="${r.source()}">UI</td>
                 <td class="text-nowrap" th:text="${r.durationMs() == null ? '' : fmt.duration(r.durationMs())}">1 min</td>
                 <td class="text-nowrap" th:text="${r.summary()}">3 ✓ · 1 ✗</td>

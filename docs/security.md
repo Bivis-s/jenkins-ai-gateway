@@ -106,8 +106,8 @@ opened before another change is refused). Wrong passwords count toward the re-en
 - changing the master password.
 
 **Without the master password** a signed-in session can lock, sign out, test the Jenkins connection, read Jenkins for
-the Jobs screen, change the Job display settings and the batch poll interval, fill the cart, save, clone and delete
-templates, delete finished batches, download batch archives, and open and export the journal. None of these grants
+the Jobs screen, change the Job display settings and the Batches settings (Poll interval, the suggested delay between
+runs), fill the cart, save, clone and delete templates, delete finished batches, download batch archives, and open and export the journal. None of these grants
 rights. The journal export and details contain decrypted trigger parameter values, so a stolen session can read them.
 
 ### Launch confirmation and stop
@@ -125,7 +125,8 @@ rights. The journal export and details contain decrypted trigger parameter value
   waiting for that run's job. The agent has no cancel operation of its own.
 - Background tracking only reads Jenkins and pauses while the vault is locked. Its one exception is the stop or cancel
   of a run of a stopped batch that the stop could not reach yet, also sent at most once.
-- Reruns and launching a draft check the stored values against the current job definitions first.
+- Reruns and launching a draft check the stored values against the current job definitions first. A draft is launched
+  with your authority, not the agent's (see [known limits](#known-limits-and-accepted-risks)).
 
 Treat the session as sensitive: use a **dedicated browser profile** with no extensions and no AI tool driving or
 reading it, **never open links from agent output, Jenkins logs or chats** in it, and **sign out** or Lock when you are
@@ -190,12 +191,50 @@ Each item names the decision in [decisions.md](decisions.md) that explains it.
 
 - **An allowed job runs whatever it runs.** If the agent can change the `Jenkinsfile`, triggering the job runs that
   code on Jenkins agents.
+- **With the rule `**` the allowlist no longer limits which jobs the agent reaches** (B8). Every job and folder,
+  including those created later, is covered unless a more specific rule decides otherwise; only the permissions of the
+  Jenkins user whose token the gateway uses, the enabled operations and the limits still bound what the agent can see,
+  start and stop. A new job is reachable as soon as it exists in Jenkins, without a change in the gateway. Saving a
+  readable `**` needs a separate confirmation that the vault checks, and Grant access never creates it. Allowed
+  parameter values on `**` apply to every job and fail closed (B4), so they are rarely usable there.
 - **The job definition can change between the check and the trigger;** that is not detected. A constrained parameter
   that the agent left out is sent with the checked default (B5).
 - **Secret scanning is narrow.** Only the Jenkins token and the agent tokens are looked for. Other secrets in logs reach
   the agent, and binary artifacts are not scanned, also not in a batch archive (D4, D9). In an archive every log and
-  the manifest are scanned completely (C22). The agent's archive has logs only while `logs.get` is enabled and
-  artifacts only while `artifacts.download` is.
+  the manifest are scanned completely (C22), and so is the complete log that `logs.download` returns (D11). The
+  agent's archive has logs only while `logs.get` is enabled and artifacts only while `artifacts.download` is.
+- **The end of a running build's log is held back** (D12). A secret is found only when all of it is in one response,
+  so while a build runs the last few bytes it has written (one byte less than the longest secret form the gateway
+  looks for, at least 46) are not returned by `logs.get`, `logs.download`, `stages.log`, archives and the stage log
+  page; a secret being printed is then complete before any of it is returned, and withheld. A finished build's log is
+  complete. Whether a build still writes its log is taken from Jenkins; an unclear answer counts as running.
+- **A read of a log from an offset also checks the text around that offset** (D13). The agent chooses where a
+  `logs.get` range read starts. The text just before and after that offset is scanned too and never returned, so a
+  read that would start inside a secret is withheld like any other response with a secret.
+- **A gateway secret typed as a parameter value is stored and sent, but not recorded or listed** (C29). A value that
+  contains the Jenkins token or an agent token is replaced by a placeholder in the journal and in the values listed on
+  the batch page. It is still stored with the batch, sent to Jenkins, and shown in the form that edits the values.
+  Only someone who already knows the secret can enter it. Other secrets in parameter values are recorded like any value
+  (encrypted in the journal, readable in the web UI).
+- **Following a log that is not UTF-8 can skip text** (D14). Offsets refer to the log file, but Jenkins sends decoded
+  text. Bytes that cannot be decoded are allowed for; a log in another charset (one byte becomes two or three) is not,
+  so `logs.get` range reads with a small `maxBytes` may skip some of it. `logs.download` returns such a log completely.
+- **A complete log is read twice** (`logs.download` and archives, D9, D11): checked and measured first, then sent. If
+  the already written part of a log changes between the two reads and then contains a secret, the transfer is cut, but
+  the text sent before that point has reached the client. Jenkins only appends to a build log, so this needs the log
+  itself to be replaced while it is being downloaded.
+- **A draft is launched with your authority** (C23, C26). Whether the agent saved it because it lacked a right
+  (`batches.create`, `batches.rerun`) or sent it for review on purpose (`batches.draft`), the agent's trigger right and,
+  for jobs where it has only read, the rule's parameter restrictions do not limit what the launched draft does. With
+  `batches.draft` an agent that may only read can therefore propose a launch of any job it can read, with any values the
+  job accepts. The protection is your review on the draft page, which lists every job and every value the agent chose
+  and says that launching gives the agent no rights; "Unlaunched agent drafts per token" bounds how many drafts wait.
+  `batches.draft` is a read operation (it sends nothing to Jenkins), so "Select all" in the Read section ticks it too.
+- **Grant access gives stop together with trigger** (H25). A rule that Grant access adds or widens to let the agent
+  start builds also lets it stop them, and the stop right covers any running build of those jobs, including builds
+  the agent did not start (yours or another user's in Jenkins). It is usable only while `builds.stop` or
+  `batches.stop` is enabled and within the hourly limit of trigger and stop calls. Untick "Stop builds" on the Job
+  access page to remove it; rules you write by hand keep exactly the boxes you leave ticked.
 - **Batch numbers are shared.** Gaps in its own batch numbers tell the agent how many other batches were created in
   between, never their content (C20).
 - `queue.get` reports a queue item that has just left the queue without a build yet as still waiting (H7).

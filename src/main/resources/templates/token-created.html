@@ -4,7 +4,9 @@
 <body>
 <nav th:replace="~{fragments/layout :: navbar(${active})}"></nav>
 <main class="container">
-    <h1 class="h3 mb-3">Token <span th:text="${created.name()}">name</span> created</h1>
+    <h1 class="h3 mb-3">Agent</h1>
+    <ul th:replace="~{fragments/layout :: agentTabs('tokens')}"></ul>
+    <h2 class="h4 mb-3">Token <span th:text="${created.name()}">name</span> created</h2>
     <div class="alert alert-warning" role="alert">This is the only time the token is shown. Copy it now; it cannot be
         displayed again. If it is lost, revoke it and create a new one.</div>
     <div class="card card-body mb-3">

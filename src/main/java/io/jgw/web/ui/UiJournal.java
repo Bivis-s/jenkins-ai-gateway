@@ -155,9 +155,18 @@ public class UiJournal implements BatchJournal.Sink {
                 durationMs, error, null));
     }
 
+    private volatile io.jgw.web.api.JournalSecrets secrets;
+
+    /** What removes gateway secrets from an entry before it is written (decision C29). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void secrets(io.jgw.web.api.JournalSecrets secrets) {
+        this.secrets = secrets;
+    }
+
     private void recordEntry(JournalEntry entry) {
         try {
-            recorder().record(entry);
+            io.jgw.web.api.JournalSecrets s = secrets;
+            recorder().record(s == null ? entry : s.redact(entry));
         } catch (RuntimeException e) {
             log.warn("Could not journal an admin UI event ({})", e.getClass().getSimpleName());
         }

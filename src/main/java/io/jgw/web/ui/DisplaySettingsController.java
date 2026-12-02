@@ -54,7 +54,7 @@ public class DisplaySettingsController {
 
     @GetMapping("/settings/display")
     String page(@RequestParam(required = false) String folder, @RequestParam(required = false) String q, Model model) {
-        model.addAttribute("active", "settings");
+        model.addAttribute("active", "settings-display");
         fill(folder, q, model);
         return "settings-display";
     }

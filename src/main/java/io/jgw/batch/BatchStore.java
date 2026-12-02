@@ -228,6 +228,28 @@ public class BatchStore {
      * @throws GatewayException               VAULT_LOCKED
      */
     public long insertBatch(NewBatch b, List<NewRun> runs) {
+        return insert(b, runs, null, 0).orElseThrow();
+    }
+
+    /**
+     * Inserts an unlaunched draft of an agent token unless that token already has {@code maxDrafts} drafts, counted in
+     * the same transaction as the insert, so concurrent calls of one token cannot exceed the maximum (like the template
+     * maximum, decision H12). Otherwise as {@link #insertBatch}.
+     *
+     * @return the new batch number, or empty when the token already has {@code maxDrafts} drafts (nothing is saved)
+     * @throws IllegalArgumentException       as {@link #insertBatch}, also for a batch that is not a draft of a token
+     * @throws BatchStoreUnavailableException as {@link #insertBatch}
+     * @throws GatewayException               VAULT_LOCKED
+     */
+    public OptionalLong insertDraft(NewBatch b, List<NewRun> runs, int maxDrafts) {
+        if (b.status() != BatchStatus.DRAFT || b.sourceTokenId() == null) {
+            throw new IllegalArgumentException("an agent draft needs its token id");
+        }
+        return insert(b, runs, b.sourceTokenId(), maxDrafts);
+    }
+
+    /** {@code limitedToken} {@code null}: no draft limit; else at most {@code maxDrafts} drafts of that token. */
+    private OptionalLong insert(NewBatch b, List<NewRun> runs, String limitedToken, int maxDrafts) {
         if (runs == null || runs.isEmpty() || runs.size() > Limits.MAX_MAX_BATCH_RUNS) {
             throw new IllegalArgumentException("a batch has 1.." + Limits.MAX_MAX_BATCH_RUNS + " runs");
         }
@@ -246,6 +268,9 @@ public class BatchStore {
         byte[] batchId = new byte[BatchDatabase.BATCH_ID_BYTES];
         RANDOM.nextBytes(batchId);
         return tx(true, c -> {
+            if (limitedToken != null && countDrafts(c, limitedToken) >= maxDrafts) {
+                return OptionalLong.empty();
+            }
             SecretKey key = key();
             long number;
             try (PreparedStatement ps = c.prepareStatement("INSERT INTO batch (batch_id, run_count, name, source,"
@@ -300,7 +325,7 @@ public class BatchStore {
                 resealRun(c, key, batchId, number, position);
             }
             resealHeader(c, key, number);
-            return number;
+            return OptionalLong.of(number);
         });
     }
 
@@ -1061,15 +1086,17 @@ public class BatchStore {
 
     /** Number of unlaunched drafts saved by the agent token with this id. */
     public int countDrafts(String tokenId) {
-        return tx(false, c -> {
-            try (PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM batch WHERE status = 'DRAFT'"
-                    + " AND started_ms IS NULL AND source_token_id = ?")) {
-                ps.setString(1, tokenId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    return rs.next() ? rs.getInt(1) : 0;
-                }
+        return tx(false, c -> countDrafts(c, tokenId));
+    }
+
+    private static int countDrafts(Connection c, String tokenId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT count(*) FROM batch WHERE status = 'DRAFT'"
+                + " AND started_ms IS NULL AND source_token_id = ?")) {
+            ps.setString(1, tokenId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
             }
-        });
+        }
     }
 
     /**
@@ -1555,7 +1582,7 @@ public class BatchStore {
     /** @throws GatewayException INVALID_ARGUMENT, field {@code pollIntervalSeconds}, outside 3..30 */
     public void setPollInterval(int seconds) {
         if (seconds < MIN_POLL_INTERVAL_SECONDS || seconds > MAX_POLL_INTERVAL_SECONDS) {
-            throw GatewayException.invalidArgument("pollIntervalSeconds", "The poll interval must be between "
+            throw GatewayException.invalidArgument("pollIntervalSeconds", "\"Poll interval\" must be between "
                     + MIN_POLL_INTERVAL_SECONDS + " and " + MAX_POLL_INTERVAL_SECONDS + " seconds.");
         }
         tx(true, c -> {
@@ -1583,7 +1610,7 @@ public class BatchStore {
      */
     public void saveBatchSettings(int pollIntervalSeconds, DelayDefaults delays) {
         if (pollIntervalSeconds < MIN_POLL_INTERVAL_SECONDS || pollIntervalSeconds > MAX_POLL_INTERVAL_SECONDS) {
-            throw GatewayException.invalidArgument("pollIntervalSeconds", "The poll interval must be between "
+            throw GatewayException.invalidArgument("pollIntervalSeconds", "\"Poll interval\" must be between "
                     + MIN_POLL_INTERVAL_SECONDS + " and " + MAX_POLL_INTERVAL_SECONDS + " seconds.");
         }
         tx(true, c -> {

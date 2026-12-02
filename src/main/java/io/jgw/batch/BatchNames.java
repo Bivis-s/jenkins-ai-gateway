@@ -15,7 +15,7 @@ public final class BatchNames {
 
     /**
      * {@code payments_main+2_2026-03-14T10:22:05}: the first job with {@code /} replaced by {@code _}, {@code +n} for
-     * the other runs, and the local time of {@code now}. Cut to {@link BatchStore#MAX_NAME_LENGTH} characters.
+     * the other runs, and the time of {@code now} (the caller passes it in UTC). Cut to {@link BatchStore#MAX_NAME_LENGTH} characters.
      */
     public static String defaultName(List<JobName> jobs, ZonedDateTime now) {
         if (jobs.isEmpty()) {
@@ -27,8 +27,8 @@ public final class BatchNames {
     }
 
     /**
-     * {@code Release set_2026-03-14T10:22:05}: the name of the template a batch is launched from and the local time of
-     * {@code now}. Cut to {@link BatchStore#MAX_NAME_LENGTH} characters.
+     * {@code Release set_2026-03-14T10:22:05}: the name of the template a batch is launched from and the time of
+     * {@code now} (the caller passes it in UTC). Cut to {@link BatchStore#MAX_NAME_LENGTH} characters.
      */
     public static String templateDefaultName(String templateName, ZonedDateTime now) {
         String suffix = "_" + now.format(STAMP);

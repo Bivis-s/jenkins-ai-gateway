@@ -73,6 +73,17 @@ Do not renumber them; add new ones at the end.
     token completes without the confirmation (decision A11). The example
     `settings.json` is verified on a real Claude Code session: `docker ps` from the agent session does not run, a
     request to the gateway succeeds. **The second part is not met** (decision G1).
+15. `logs.download` returns the complete log of a finished build byte for byte as Jenkins serves it, and of a running
+    build the log up to its first read; a log that contains the Jenkins token or an agent token is withheld, and a log
+    larger than the artifact size limit is refused before any byte, without the log being held in memory (decision
+    D11).
+16. `batches.draft` needs only the read right on every job and sends nothing to Jenkins but the reads of the job
+    definitions; a refusal before the draft is stored saves nothing; the per-token draft limit holds, also for
+    concurrent calls; the draft is launched only by the administrator in the web UI, with the master password or an
+    open launch confirmation window (decision C26).
+17. While a build runs, no prefix of the Jenkins token, the Basic credential or an agent token that ends its log is
+    returned by `logs.get` (every mode), `logs.download`, `stages.log` or an archive; following a running build with
+    `logs.get` range calls returns every byte exactly once, and a finished build's log is complete (decision D12).
 
 ### Jenkins requests
 
@@ -88,14 +99,14 @@ batch in the UI and `batches.stop`; "archives" means Download… on a batch page
 | --- | --- |
 | `GET /api/json?tree=jobs[…]` (one level) | `jobs.list` without `folder`; Jobs screen at the Jenkins root |
 | `GET /api/json?tree=jobs[…jobs[…]]` (up to 8 levels, 20 000 items) | Jobs screen search, Settings -> Job display, "Count matching Jenkins items" on the Agent -> Job access screen, Grant access |
-| `GET /job/<…>/api/json?tree=…` | Every request that names a job reads the job first and checks its `fullName` (decision B3): all agent operations with a `job` parameter, `batches.params`, `batches.create`, `batches.rerun`, batch launches, tracking, batch stop, stage logs and archives. With `jobs[…]`: `jobs.list` with `folder` and folder browsing on the Jobs screen. With parameter definitions: `jobs.get`, `builds.trigger`, the launch form, the cart, search results, drift checks before reruns and "Check the jobs in Jenkins" on the Templates screen. With `builds[number,queueId]`: tracking, for a run whose queue item Jenkins has forgotten. With `builds[…]`: `builds.list` |
-| `GET /job/<…>/<n>/api/json?tree=…` | `builds.get` (polled while `waitSeconds` lasts), `builds.stop`, `logs.get`, `tests.get`, `stages.list`, `stages.log`, `artifacts.list`, `artifacts.download`; tracking (status, test summary), batch stop, archives (artifact lists) |
+| `GET /job/<…>/api/json?tree=…` | Every request that names a job reads the job first and checks its `fullName` (decision B3): all agent operations with a `job` parameter, `batches.params`, `batches.create`, `batches.draft`, `batches.rerun`, batch launches, tracking, batch stop, stage logs and archives. With `jobs[…]`: `jobs.list` with `folder` and folder browsing on the Jobs screen. With parameter definitions: `jobs.get`, `builds.trigger`, `batches.create`, `batches.draft` (which sends nothing else, decision C26), the launch form, the cart, search results, drift checks before reruns and "Check the jobs in Jenkins" on the Templates screen. With `builds[number,queueId]`: tracking, for a run whose queue item Jenkins has forgotten. With `builds[…]`: `builds.list` |
+| `GET /job/<…>/<n>/api/json?tree=…` | `builds.get` (polled while `waitSeconds` lasts), `builds.stop`, `logs.get`, `logs.download`, `tests.get`, `stages.list`, `stages.log`, `artifacts.list`, `artifacts.download`; tracking (status, test summary), batch stop, archives (artifact lists) |
 | `POST /job/<…>/build` (job without parameters) or `POST /job/<…>/buildWithParameters` | `builds.trigger`, batch launches; the queue id is read from `Location` |
 | `GET /queue/item/<id>/api/json?tree=…` | `queue.get`, `builds.trigger` with `waitForStartSeconds`, tracking, batch stop (before a cancel: the item must still wait for the run's job, taken from `task.url`) |
 | `POST /queue/cancelItem?id=<id>` | Batch stop only, for queue items the gateway created for that batch (decision H7) |
 | `POST /job/<…>/<n>/stop` | `builds.stop`, batch stop (also when a later tracking pass stops a run of a stopped batch) |
-| `HEAD` and `GET /job/<…>/<n>/logText/progressiveText?start=<offset>` | `logs.get` only (`HEAD` learns the log size) |
-| `GET /job/<…>/<n>/consoleText` | Archives (the `console.log` of each run) |
+| `HEAD` and `GET /job/<…>/<n>/logText/progressiveText?start=<offset>` | `logs.get` (`HEAD` learns the log size); `HEAD` only: `logs.download` and archives (whether the build still writes its log, decision D12) |
+| `GET /job/<…>/<n>/consoleText` | `logs.download` and archives (the `console.log` of each run); read twice, scanned and counted first, then copied (decisions D9, D11); `<n>` is always a number here, never followed by a redirect |
 | `GET /job/<…>/<n>/artifact/<relativePath>` | `artifacts.download`, archives; `relativePath` only from Jenkins' own list for that build |
 | `GET /job/<…>/<n>/testReport/api/json?tree=…` | `tests.get` |
 | `GET /job/<…>/<n>/wfapi/describe` | `stages.list`, `stages.log`, tracking (the stage grid of a batch page), stage log pages |

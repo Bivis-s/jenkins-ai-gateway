@@ -590,6 +590,9 @@ class UiRerunTest extends UiTestBase {
                 .getResponse().getStatus()).isEqualTo(404);
         JournalRow row = journalRow(done, "batch.delete").orElseThrow();
         assertThat(row.source()).isEqualTo("ui");
+        // the journal keeps the records of the deleted batch, without a link to a page that no longer exists
+        String gone = flat(page(admin, "/history?batch=" + done));
+        assertThat(gone).contains("#" + done + " (deleted)").doesNotContain("href=\"/batches/" + done + "\"");
         assertThat(journal.search(JournalFilter.all().withBatch(running), 50, 0).rows())
                 .noneMatch(x -> x.operation().equals("batch.delete") && x.status().equals("OK"));
         assertThat(jenkins.requests()).as("deleting never contacts Jenkins").isEmpty();
@@ -642,7 +645,8 @@ class UiRerunTest extends UiTestBase {
         long d = store.insertBatch(new NewBatch("d", "agent:ci-bot", "tok-" + SEQ.incrementAndGet(), BatchStatus.DRAFT,
                         Instant.now(), null, null, null, null, null, null),
                 List.of(new NewRun(JobName.parse(job), JobKind.FREESTYLE,
-                                Map.of("TARGET", "<script>alert(1)</script>", "BRANCH", "release-7"), null),
+                                Map.of("TARGET", "<script>alert(1)</script>", "BRANCH", "release-7", "HIDDEN",
+                                        "main\u202Etxt\u200B"), null),
                         new NewRun(JobName.parse(other), JobKind.FREESTYLE, Map.of(), null)));
         jenkins.clearRequests();
         String html = page(admin, "/batches/" + d);
@@ -659,6 +663,8 @@ class UiRerunTest extends UiTestBase {
                 .contains("release-7").contains("&lt;script&gt;alert(1)&lt;/script&gt;")
                 .contains("id=\"draft-run-2\"").contains(other).contains("Jenkins uses the job's defaults");
         assertThat(html).doesNotContain("<script>alert(1)</script>");
+        assertThat(panel).as("characters that hide or reorder text are written out").contains("main&lt;U+202E&gt;txt&lt;U+200B&gt;");
+        assertThat(html).doesNotContain("\u202E").doesNotContain("\u200B");
         assertThat(jenkins.requests()).as("the page reads only the batch store").isEmpty();
     }
 

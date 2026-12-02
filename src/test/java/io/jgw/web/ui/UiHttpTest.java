@@ -171,7 +171,7 @@ class UiHttpTest {
             assertThat(anonymous.header("Location")).as(old).endsWith("/unlock");
         }
 
-        RawHttp.Response noCsrf = http.send("POST", "/agent/operations/enable-read", "revision=1".getBytes(StandardCharsets.UTF_8),
+        RawHttp.Response noCsrf = http.send("POST", "/agent/operations/disable-all", "revision=1".getBytes(StandardCharsets.UTF_8),
                 "Content-Type: application/x-www-form-urlencoded", "Cookie: JGW_SESSION=" + b.cookie());
         assertThat(noCsrf.status()).isEqualTo(403);
         assertThat(noCsrf.header("Content-Type")).startsWith("text/html");

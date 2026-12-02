@@ -104,7 +104,8 @@ public interface JenkinsPort {
 
     /**
      * Opens the whole console log of a build ({@code consoleText}, no redirects; of a running build, the log written
-     * so far). The body is scanned for secrets while it is read ({@link LogStream.SecretFound}).
+     * so far). The body is scanned for secrets while it is read ({@link LogStream.SecretFound}). Before the log is
+     * opened, Jenkins is asked whether it still writes it ({@link LogStream#live()}, decision D12).
      *
      * @throws GatewayException {@link ErrorCode#NOT_FOUND} when the job or build is not (or no longer) in Jenkins
      */

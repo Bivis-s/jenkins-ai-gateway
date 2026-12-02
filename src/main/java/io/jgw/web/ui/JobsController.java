@@ -23,6 +23,10 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * Job access screen (Agent menu): the allowlist rules with add, edit and delete forms. Every change needs the master
  * password and the form's revision; the rule itself is validated by {@link AllowRule} and the vault. Rule coverage
  * (how many Jenkins items each rule decides about) is read from Jenkins only on request and changes nothing.
+ *
+ * <p>Saving a readable {@code **} rule (all jobs) also needs {@code allJobsConfirmed} (decision B8), checked by the
+ * vault. With JavaScript it is set by a separate confirmation dialog (app.js) on each submit; without it a refused form
+ * is re-rendered with the warning and a confirmation checkbox. The flag is never carried into the re-rendered form.
  */
 @Controller
 public class JobsController {
@@ -53,6 +57,14 @@ public class JobsController {
         /** {@code true} if "Hide these jobs from the agent" is chosen. */
         public boolean hide() {
             return HIDE.equals(access);
+        }
+
+        /**
+         * {@code true} if the form would save a readable {@code **} rule (all jobs): saving it needs the separate
+         * confirmation {@code allJobsConfirmed} (decision B8). Display only; the vault decides from the saved rule.
+         */
+        public boolean allJobs() {
+            return AllowRule.ALL_JOBS.equals(pattern == null ? null : pattern.strip()) && !hide() && read;
         }
 
         /**
@@ -150,12 +162,13 @@ public class JobsController {
                @RequestParam(defaultValue = "false") boolean read,
                @RequestParam(defaultValue = "false") boolean trigger, @RequestParam(defaultValue = "false") boolean stop,
                @RequestParam(defaultValue = "") String constraints, @RequestParam(defaultValue = "") String note,
+               @RequestParam(defaultValue = "false") boolean allJobsConfirmed,
                @RequestParam long revision, @RequestParam(defaultValue = "") String masterPassword,
                HttpServletResponse response, Model model, RedirectAttributes flash) {
         RuleForm form = new RuleForm(pattern, access, read, trigger, stop, constraints, note);
         try {
             actions.policyChange("admin.rule.add", pattern.strip(), masterPassword,
-                    pw -> vault.addRule(pw, revision, form.toRule()));
+                    pw -> vault.addRule(pw, revision, form.toRule(), allJobsConfirmed));
         } catch (FormRejected e) {
             e.apply(model, response, "add");
             return listView(model, form);
@@ -181,12 +194,13 @@ public class JobsController {
                   @RequestParam(defaultValue = "false") boolean trigger,
                   @RequestParam(defaultValue = "false") boolean stop,
                   @RequestParam(defaultValue = "") String constraints, @RequestParam(defaultValue = "") String note,
+                  @RequestParam(defaultValue = "false") boolean allJobsConfirmed,
                   @RequestParam long revision, @RequestParam(defaultValue = "") String masterPassword,
                   HttpServletResponse response, Model model, RedirectAttributes flash) {
         RuleForm form = new RuleForm(pattern, access, read, trigger, stop, constraints, note);
         try {
             actions.policyChange("admin.rule.update", existingPattern, masterPassword,
-                    pw -> vault.updateRule(pw, revision, existingPattern, form.toRule()));
+                    pw -> vault.updateRule(pw, revision, existingPattern, form.toRule(), allJobsConfirmed));
         } catch (FormRejected e) {
             e.apply(model, response, "update");
             return editView(model, existingPattern, form);

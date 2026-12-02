@@ -41,7 +41,11 @@ final class ConsoleFakes {
 
     /** Serves a fixed raw log. {@code start > size} restarts at 0, like Jenkins. */
     static FakeJenkins.Handler fixed(String rawLog, boolean running) {
-        byte[] raw = rawLog.getBytes(StandardCharsets.UTF_8);
+        return fixed(rawLog.getBytes(StandardCharsets.UTF_8), running);
+    }
+
+    /** Serves fixed raw bytes (which may end inside a UTF-8 sequence). */
+    static FakeJenkins.Handler fixed(byte[] raw, boolean running) {
         return ex -> {
             long start = start(ex);
             if (start > raw.length) {

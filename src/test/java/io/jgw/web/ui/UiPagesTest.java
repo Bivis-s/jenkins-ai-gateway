@@ -22,6 +22,7 @@ import org.junit.jupiter.params.provider.FieldSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.util.HtmlUtils;
 
 /** Rendering: every screen, escaping, write-only secrets, headers, CSP hygiene. */
 class UiPagesTest extends UiTestBase {
@@ -106,6 +107,34 @@ class UiPagesTest extends UiTestBase {
         }
     }
 
+    /** Layout rules the pages rely on (no inline styles under the CSP, so they live in app.css). */
+    @Test
+    void theStylesheetKeepsTheLayoutRules() throws Exception {
+        String css = mvc.perform(get("/css/app.css")).andReturn().getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        // names wrap without overflowing, prose only between words: no rule breaks ordinary words in the middle
+        assertThat(rule(css, ".text-break-all")).contains("overflow-wrap: anywhere").contains("word-break: normal")
+                .doesNotContain("break-all;");
+        assertThat(rule(css, ".text-prose")).contains("overflow-wrap: break-word").contains("word-break: normal");
+        // the limit values (up to 5 digits next to the spinner) are never clipped
+        assertThat(rule(css, ".limits-table td.limit-value")).contains("min-width: 7.5rem");
+        // the page keeps room under the cart dock while it is shown, more while it is open
+        assertThat(rule(css, "body:has(#cart-dock:not([hidden]))")).contains("padding-bottom");
+        assertThat(rule(css, "body:has(#cart-dock:not([hidden]) details[open])")).contains("padding-bottom");
+        // the navbar stays on one line from Bootstrap's xl breakpoint on and wraps in whole groups below it
+        assertThat(css).contains("@media (max-width: 1199.98px)");
+        String home = page(adminSession(), "/settings");
+        assertThat(home).contains("class=\"navbar navbar-expand-xl ").contains("navbar-actions")
+                .contains("<td class=\"limit-value\">");
+    }
+
+    /** The declarations of the CSS rule with exactly this selector. */
+    private static String rule(String css, String selector) {
+        int at = css.indexOf("\n" + selector + " {");
+        assertThat(at).as("rule " + selector).isNotNegative();
+        return css.substring(at, css.indexOf('}', at));
+    }
+
     @Test
     void userInputAndJenkinsDataAreRenderedEscaped() throws Exception {
         MockHttpSession admin = adminSession();
@@ -169,6 +198,59 @@ class UiPagesTest extends UiTestBase {
         assertThat(settings).contains("name=\"maxBatchRuns\"").contains("name=\"draftsPerToken\"")
                 .contains("name=\"archiveMaxBytes\"").contains("name=\"archiveDownloadTimeoutSeconds\"")
                 .contains("name=\"launchConfirmWindowMinutes\"");
+    }
+
+    @Test
+    void everyLimitRowHasItsScopeBadgesAndAHelpControl() throws Exception {
+        String settings = page(adminSession(), "/settings");
+        List<LimitsForm.Row> rows = new ArrayList<>(LimitsForm.ROWS);
+        rows.add(LimitsForm.LAUNCH_WINDOW);
+        assertThat(settings.split("<tr data-limit=\"", -1)).hasSize(rows.size() + 1);
+        for (LimitsForm.Row row : rows) {
+            String tr = limitRow(settings, row.name());
+            String label = HtmlUtils.htmlEscape(row.label());
+            assertThat(tr).as(row.name())
+                    .contains("<label for=\"limit-" + row.name() + "\">" + label + "</label>")
+                    .contains("id=\"limit-" + row.name() + "\"")
+                    .contains("<details class=\"help\" id=\"help-limit-" + row.name() + "\">")
+                    .contains("<summary aria-label=\"Help: " + label + "\">?</summary>")
+                    .contains("<div class=\"help-body small\">" + HtmlUtils.htmlEscape(row.help()) + "</div>")
+                    .doesNotContain(" title=");
+            assertThat(tr.contains("scope-agent\">agent</span>")).as(row.name()).isEqualTo(row.scope().agent());
+            assertThat(tr.contains("scope-ui\">UI</span>")).as(row.name()).isEqualTo(row.scope().ui());
+        }
+    }
+
+    @Test
+    void launchWindowRowRendersLikeTheOtherRows() throws Exception {
+        String settings = page(adminSession(), "/settings");
+        String window = limitRow(settings, "launchConfirmWindowMinutes");
+        assertThat(window).contains("scope-ui\">UI</span>").doesNotContain("scope-agent")
+                .contains("<summary aria-label=\"Help: Launch confirmation window\">?</summary>")
+                .contains("0 asks for it every time");
+        // the description that used to be always visible under the label is now only inside the "?" help
+        String outsideHelp = settings.replaceAll("(?s)<details class=\"help\".*?</details>", "");
+        assertThat(outsideHelp).doesNotContain("need no password").doesNotContain("0 = the password every time")
+                .doesNotContain("0 asks for it every time");
+        assertThat(window).doesNotContain("<div class=\"small text-muted\">");
+        // the security warning of the window is always visible: in its row, outside the "?" help
+        String windowOutsideHelp = window.replaceAll("(?s)<details class=\"help\".*?</details>", "")
+                .replaceAll("\\s+", " ");
+        assertThat(windowOutsideHelp).contains("id=\"limit-window-warning\"")
+                .contains("anyone who can use this browser session can launch, rerun or stop without the master password")
+                .contains("Set it to 0 to be asked every time.");
+        assertThat(settings.split("id=\"limit-window-warning\"", -1)).as("only in the window's row").hasSize(2);
+        assertThat(settings).doesNotContain("Apply to agent calls from the next request on")
+                .contains(">Unlaunched agent drafts per token</label>")
+                .doesNotContain(">Unlaunched agent drafts</label>");
+        assertThat(limitRow(settings, "draftsPerToken")).contains("<td>drafts</td>").doesNotContain("per token</td>");
+    }
+
+    /** The rendered {@code <tr>} of one limit row. */
+    private static String limitRow(String html, String name) {
+        int start = html.indexOf("<tr data-limit=\"" + name + "\">");
+        assertThat(start).as("row " + name).isNotNegative();
+        return html.substring(start, html.indexOf("</tr>", start) + "</tr>".length());
     }
 
     @Test

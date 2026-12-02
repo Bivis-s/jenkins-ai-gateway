@@ -9,27 +9,113 @@
     <div th:replace="~{fragments/layout :: alerts}"></div>
     <div th:if="${storeNotice != null}" class="alert alert-warning" role="status" th:text="${storeNotice}">Store.</div>
 
+    <!--/* One form, saved as a whole with the admin session (no master password: these settings grant nothing). The
+         input ids are link targets (e.g. /settings/batches#delay-threshold from the launch form's delay help) and must
+         not change. Scope badges and "?" help follow the limits page (AGENTS.md section 8). */-->
     <form method="post" th:action="@{/settings/batches}" id="batch-settings" class="mb-3">
-        <label for="poll-interval" class="form-label">Poll interval, seconds</label>
-        <input type="number" id="poll-interval" name="pollIntervalSeconds" class="form-control form-control-sm w-auto"
-               th:min="${min}" th:max="${max}" step="1" required th:value="${pollIntervalSeconds}">
-        <p class="form-text" th:text="${'From ' + min + ' to ' + max + ' seconds. While a batch is not finished, the '
-                + 'gateway asks Jenkins about its runs this often (one Jenkins connection per check, within the '
-                + 'concurrency limit), and an open batch page refreshes its grid at the same interval. Tracking pauses '
-                + 'while the vault is locked.'}">Help.</p>
+        <p class="small text-muted">Applies to: <span class="badge text-bg-secondary">agent</span> the agent's batches
+            and what <code>me.get</code> tells the agent, <span class="badge text-bg-info">UI</span> your own work in
+            this web UI.</p>
 
-        <h2 class="h5 mt-4">Delay between runs</h2>
-        <label for="delay-threshold" class="form-label">Propose a delay from this many runs</label>
-        <input type="number" id="delay-threshold" name="delayThresholdRuns" class="form-control form-control-sm w-auto"
-               th:min="${minThreshold}" th:max="${maxThreshold}" step="1" required th:value="${delayThresholdRuns}">
-        <p class="form-text" th:text="${'From ' + minThreshold + ' to ' + maxThreshold + ' runs. A launch form with at '
-                + 'least this many runs has &quot;Delay between runs&quot; ticked by default.'}">Help.</p>
-        <label for="default-delay" class="form-label">Default delay, seconds</label>
-        <input type="number" id="default-delay" name="defaultDelaySeconds" class="form-control form-control-sm w-auto"
-               th:min="${minDelay}" th:max="${maxDelay}" step="1" required th:value="${defaultDelaySeconds}">
-        <p class="form-text" th:text="${'From ' + minDelay + ' to ' + maxDelay + ' seconds, prefilled when the delay is '
-                + 'ticked by default. Both values are only defaults of the launch form and a recommendation shown to '
-                + 'the agent; they are not enforced.'}">Help.</p>
+        <div class="card mb-3" id="batch-tracking">
+            <div class="card-header fw-semibold">Tracking</div>
+            <div class="card-body">
+                <div class="setting-head">
+                    <label for="poll-interval" class="form-label mb-0">Poll interval</label>
+                    <span class="visually-hidden">Applies to:</span>
+                    <span class="badge text-bg-secondary scope-agent">agent</span>
+                    <span class="badge text-bg-info scope-ui">UI</span>
+                    <details class="help" id="help-poll-interval">
+                        <summary aria-label="Help: Poll interval">?</summary>
+                        <div class="help-body small">
+                            <p class="mb-1">Every launched batch that is not finished is checked, yours and the
+                                agent's, whether or not a page is open. The agent's <code>batches.get</code> shows the
+                                state of the last check.</p>
+                            <p class="mb-1">An open batch page refreshes at the same interval, from the gateway's own
+                                storage, not from Jenkins.</p>
+                            <p class="mb-1">Each check uses one Jenkins connection, counted in the limit
+                                <a th:href="@{/settings#limit-maxConcurrentOperations}">Concurrent operations</a>,
+                                which the agent's calls share.</p>
+                            <p class="mb-0">Checks pause while the vault is locked and continue after the unlock.</p>
+                        </div>
+                    </details>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                    <input type="number" id="poll-interval" name="pollIntervalSeconds"
+                           class="form-control form-control-sm w-auto" th:min="${min}" th:max="${max}" step="1"
+                           required th:value="${pollIntervalSeconds}" aria-describedby="poll-interval-text">
+                    <span class="small">seconds</span>
+                    <span class="small text-muted" th:text="${'(from ' + min + ' to ' + max + ')'}">(from 3 to 30)</span>
+                </div>
+                <p class="form-text mb-0" id="poll-interval-text">How often the gateway asks Jenkins about the runs of
+                    unfinished batches.</p>
+            </div>
+        </div>
+
+        <div class="card mb-3" id="batch-delay">
+            <div class="card-header fw-semibold">Delay between runs</div>
+            <div class="card-body">
+                <p class="small mb-1">With a delay between runs, the runs of a batch are sent one by one in batch order,
+                    with a pause after each, instead of all at once. This spreads the load on Jenkins and avoids
+                    peaks.</p>
+                <p class="small mb-3"><strong>These are suggestions, not limits.</strong> They set how your launch form
+                    opens and what the gateway recommends to the agent. You and the agent can each choose another
+                    delay or none.</p>
+
+                <div class="setting-head">
+                    <label for="delay-threshold" class="form-label mb-0">Suggest a delay for batches with at least</label>
+                    <span class="visually-hidden">Applies to:</span>
+                    <span class="badge text-bg-secondary scope-agent">agent</span>
+                    <span class="badge text-bg-info scope-ui">UI</span>
+                    <details class="help" id="help-delay-threshold">
+                        <summary aria-label="Help: Suggest a delay for batches with at least">?</summary>
+                        <div class="help-body small">
+                            <p class="mb-1">With fewer runs it opens unticked. This applies to every launch form, the
+                                rerun confirmation and Launch once of a draft. A draft for which the agent asked for a
+                                delay opens with the agent's value instead.</p>
+                            <p class="mb-0">The agent reads this number as <code>batchDelay.recommendedFromRuns</code>
+                                in <code>me.get</code> and is told to set a delay from this many runs, unless you asked
+                                it otherwise. With <code>me.get</code> disabled it does not see it.</p>
+                        </div>
+                    </details>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                    <input type="number" id="delay-threshold" name="delayThresholdRuns"
+                           class="form-control form-control-sm w-auto" th:min="${minThreshold}"
+                           th:max="${maxThreshold}" step="1" required th:value="${delayThresholdRuns}"
+                           aria-describedby="delay-threshold-text">
+                    <span class="small">runs</span>
+                    <span class="small text-muted" th:text="${'(from ' + minThreshold + ' to ' + maxThreshold + ')'}">(from 2 to 1000)</span>
+                </div>
+                <p class="form-text" id="delay-threshold-text">A launch form with at least this many runs opens with
+                    "Delay between runs" ticked.</p>
+
+                <div class="setting-head">
+                    <label for="default-delay" class="form-label mb-0">Suggested delay</label>
+                    <span class="visually-hidden">Applies to:</span>
+                    <span class="badge text-bg-secondary scope-agent">agent</span>
+                    <span class="badge text-bg-info scope-ui">UI</span>
+                    <details class="help" id="help-default-delay">
+                        <summary aria-label="Help: Suggested delay">?</summary>
+                        <div class="help-body small">
+                            <p class="mb-1">The launch form fills it in whenever "Delay between runs" opens ticked, and
+                                shows it in the unticked field otherwise.</p>
+                            <p class="mb-0">The agent reads it as <code>batchDelay.recommendedSeconds</code> in
+                                <code>me.get</code>.</p>
+                        </div>
+                    </details>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                    <input type="number" id="default-delay" name="defaultDelaySeconds"
+                           class="form-control form-control-sm w-auto" th:min="${minDelay}" th:max="${maxDelay}"
+                           step="1" required th:value="${defaultDelaySeconds}" aria-describedby="default-delay-text">
+                    <span class="small">seconds</span>
+                    <span class="small text-muted" th:text="${'(from ' + minDelay + ' to ' + maxDelay + ')'}">(from 1 to 3600)</span>
+                </div>
+                <p class="form-text mb-0" id="default-delay-text">The pause after each run that is suggested for these
+                    batches.</p>
+            </div>
+        </div>
 
         <button type="submit" class="btn btn-sm btn-primary">Save</button>
     </form>

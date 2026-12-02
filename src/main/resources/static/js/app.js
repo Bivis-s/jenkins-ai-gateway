@@ -16,12 +16,32 @@
         }
     });
 
-    // Confirmation for destructive forms: <form data-confirm="Text">. Runs before the master password dialog. A
-    // declined confirmation also stops the event here (capture phase on the document), because htmx sends an hx-post
-    // form from its own submit listener on the form even when the default action was prevented.
+    // Confirmation for destructive forms: <form data-confirm="Text">, or on one submit button only: <button
+    // data-confirm="Text">. A button may add data-confirm-list="name": the text then lists, one per line, the
+    // data-confirm-line of every ticked checkbox with that name that belongs to the form (also through its form
+    // attribute). Runs before the master password dialog. A declined confirmation also stops the event here (capture
+    // phase on the document), because htmx sends an hx-post form from its own submit listener on the form even when
+    // the default action was prevented.
+    function confirmText(form, submitter) {
+        if (submitter && submitter.dataset && submitter.dataset.confirm) {
+            var text = submitter.dataset.confirm;
+            var list = submitter.dataset.confirmList;
+            if (list && form.elements) {
+                Array.prototype.forEach.call(form.elements, function (e) {
+                    if (e.type === 'checkbox' && e.name === list && e.checked) {
+                        text += '\n- ' + (e.getAttribute('data-confirm-line') || e.value);
+                    }
+                });
+            }
+            return text;
+        }
+        return form.dataset ? form.dataset.confirm : null;
+    }
+
     document.addEventListener('submit', function (event) {
         var form = event.target;
-        if (form && form.dataset && form.dataset.confirm && !window.confirm(form.dataset.confirm)) {
+        var text = form ? confirmText(form, event.submitter || null) : null;
+        if (text && !window.confirm(text)) {
             event.preventDefault();
             event.stopPropagation();
         }
@@ -127,6 +147,94 @@
         input.focus();
     }
 
+    // "All jobs" confirmation (decision B8). Saving a readable "**" rule from a rule form (one with [data-rule-rights])
+    // first opens a separate dialog with the warning of <template id="all-jobs-dialog-template">; the paragraphs of rights
+    // the rule does not have are hidden there. Confirming sets allJobsConfirmed=true for this submit and then opens the
+    // master password dialog; cancelling saves nothing. The flag is cleared before every submit, so it is never carried
+    // over to another rule or another choice of rights. The vault checks the flag itself.
+    function allJobsRights(form) {
+        if (!form.querySelector('[data-rule-rights]')) {
+            return null;
+        }
+        var pattern = form.querySelector('input[name="pattern"]');
+        if (!pattern || pattern.value.trim() !== '**'
+            || form.querySelector('input[name="access"][value="hide"]:checked')) {
+            return null;
+        }
+        var rights = [];
+        ['read', 'trigger', 'stop'].forEach(function (name) {
+            var box = form.querySelector('input[name="' + name + '"]');
+            if (box && box.checked) {
+                rights.push(name);
+            }
+        });
+        return rights.indexOf('read') >= 0 ? rights : null;
+    }
+
+    function setAllJobsFlag(form, value) {
+        var box = form.querySelector('input[name="allJobsConfirmed"]');
+        if (box && box.type === 'checkbox') {
+            box.checked = value;
+        } else if (box && !value) {
+            box.remove();
+        } else if (!box && value) {
+            box = el('input', {'type': 'hidden', 'name': 'allJobsConfirmed', 'value': 'true'});
+            form.appendChild(box);
+        }
+    }
+
+    function confirmAllJobs(form, rights, next) {
+        var template = document.getElementById('all-jobs-dialog-template');
+        if (!template) {
+            next(); // the vault refuses without the flag and the page shows the confirmation checkbox
+            return;
+        }
+        var dialog = el('dialog', {'class': 'mp-dialog all-jobs-dialog', 'aria-labelledby': 'all-jobs-dialog-title'});
+        var box = el('form', {'method': 'dialog', 'class': 'card', 'autocomplete': 'off'});
+        box.appendChild(template.content.cloneNode(true));
+        dialog.appendChild(box);
+        document.body.appendChild(dialog);
+        box.querySelectorAll('[data-all-jobs-right]').forEach(function (p) {
+            p.hidden = rights.indexOf(p.getAttribute('data-all-jobs-right')) < 0;
+        });
+        var list = box.querySelector('[data-all-jobs-rights]');
+        if (list) {
+            list.textContent = rights.join(', ');
+        }
+        dialog.addEventListener('close', function () {
+            dialog.remove();
+        });
+        var cancel = box.querySelector('[data-all-jobs-cancel]');
+        cancel.addEventListener('click', function () {
+            dialog.close();
+        });
+        box.addEventListener('submit', function (event) {
+            event.preventDefault();
+            dialog.close();
+            setAllJobsFlag(form, true);
+            next();
+        });
+        if (typeof dialog.showModal === 'function') {
+            dialog.showModal();
+        } else {
+            dialog.setAttribute('open', 'open');
+        }
+        cancel.focus();
+    }
+
+    // Opens the master password dialog, after the "all jobs" confirmation when the form needs it.
+    function askPassword(form, field, submitter, error) {
+        setAllJobsFlag(form, false);
+        var rights = allJobsRights(form);
+        if (rights) {
+            confirmAllJobs(form, rights, function () {
+                openDialog(form, field, submitter, error);
+            });
+        } else {
+            openDialog(form, field, submitter, error);
+        }
+    }
+
     function setUpPasswordDialog() {
         var fields = document.querySelectorAll('input.mp-field');
         if (!fields.length) {
@@ -147,20 +255,23 @@
                 return;
             }
             event.preventDefault();
-            openDialog(form, field, submitter, null);
+            askPassword(form, field, submitter, null);
         }, true);
-        // After a wrong password the server re-renders the page with the error on that form: ask again, unless the
-        // form depends on which named button was pressed (that choice is not known after the re-render).
+        // After a wrong password the server re-renders the page with the error on that form: ask again. A form that
+        // depends on which named button was pressed is asked again only when the server marked that button
+        // (data-mp-retry); otherwise the choice is not known after the re-render.
         var failed = document.querySelector('input.mp-field[data-mp-error]');
         if (failed) {
             var form = failed.form;
-            if (form && !form.querySelector('button[type="submit"][name]')) {
-                openDialog(form, failed, null, failed.getAttribute('data-mp-error'));
+            var pressed = form ? form.querySelector('button[type="submit"][name][data-mp-retry]') : null;
+            if (form && (pressed || !form.querySelector('button[type="submit"][name]'))) {
+                askPassword(form, failed, pressed, failed.getAttribute('data-mp-error'));
             }
         }
     }
 
-    // "Select all" checkbox: <input type="checkbox" data-select-all="name"> toggles every checkbox with that name.
+    // "Select all" checkbox: <input type="checkbox" data-select-all="name"> toggles every checkbox with that name; inside
+    // a form, only those that belong to that form (also through their form attribute).
     document.addEventListener('change', function (event) {
         var box = event.target;
         if (!box || !box.matches || !box.matches('input[data-select-all]')) {
@@ -168,7 +279,9 @@
         }
         var name = box.getAttribute('data-select-all');
         document.querySelectorAll('input[type="checkbox"][name="' + name + '"]').forEach(function (c) {
-            c.checked = box.checked;
+            if (!box.form || c.form === box.form) {
+                c.checked = box.checked;
+            }
         });
     });
 
@@ -192,6 +305,21 @@
     } else {
         updateRuleRights();
     }
+
+    // Job access rule form: <input type="checkbox" data-also-check="name"> also ticks the checkbox with that name in the
+    // same form when the administrator ticks it ("Start builds" ticks "Stop builds", decision H25). Only on a change by
+    // the user, never on page load, so an existing rule opens unchanged; unticking does not untick the other box, and
+    // it can be unticked afterwards. Convenience only: the server stores exactly the boxes that are posted.
+    document.addEventListener('change', function (event) {
+        var box = event.target;
+        if (!box || box.type !== 'checkbox' || !box.checked || !box.getAttribute('data-also-check') || !box.form) {
+            return;
+        }
+        var other = box.form.querySelector('input[type="checkbox"][name="' + box.getAttribute('data-also-check') + '"]');
+        if (other && !other.disabled) {
+            other.checked = true;
+        }
+    });
 
     // Jenkins connection screen: warn while the URL is http:// and plain HTTP is not allowed.
     function setUpPlainHttpHint() {

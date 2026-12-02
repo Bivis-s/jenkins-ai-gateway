@@ -615,7 +615,7 @@ class UiTemplatesTest extends UiTestBase {
         String f = flat(html);
         assertThat(f).contains("Launch template").contains(t.name())
                 .contains("name=\"template\" value=\"" + t.id() + "\"")
-                .contains("Default: the template name and the time").doesNotContain("id=\"fill-last\"");
+                .contains("Default: the template name and the time (UTC)").doesNotContain("id=\"fill-last\"");
         String key = formKey(html);
         String field = "v.j:" + job + ":BRANCH";
 

@@ -13,6 +13,10 @@ only from it, and has two equal purposes:
 
 Use either purpose alone or both. The UI never grants the agent anything.
 
+![A batch page in the web UI: five runs of four demo jobs with their status and pipeline stages](docs/images/batch-page.png)
+
+*A finished batch on the demo Jenkins used by the tests: every run with its result and pipeline stages.*
+
 ## Requirement: the agent must have no access to Docker
 
 **If the agent can reach Docker in any way, do not use the gateway with it.** This is a condition, not a
@@ -76,8 +80,9 @@ or export the journal. Details: [user guide](docs/user-guide.md).
 
 **For the agent**, with the operations you enable and on the jobs you allow, the agent can read jobs, builds, queue
 items, console logs, test reports, pipeline stages and artifacts, wait for a build, read its own rights and history,
-and see batches and templates whose jobs it may all read. Five operations change something, and you enable each one
-separately:
+see batches and templates whose jobs it may all read, and save a batch as a draft for you to review and launch
+(nothing is sent to Jenkins; enabled with the read operations). Five operations change something. You enable them
+yourself, one by one or together in their own section, never together with the read operations:
 
 - **trigger a build**, optionally only with parameter values you allow. This trusts everything the job runs: if the
   agent can edit its `Jenkinsfile`, a trigger runs the agent's code;
@@ -121,7 +126,7 @@ terminal, not through an agent**, and keep this repository outside every agent's
 1. Do the [isolation check](docs/agent-isolation.md#isolation-check) before the agent gets a token. If any part
    fails, or your platform has no documented setup, stop here. End that agent session before the next step.
 2. Do steps 1-3 above.
-3. **Agent → Operations:** enable what the agent needs ("Enable all read operations" is a good start).
+3. **Agent → Operations:** enable what the agent needs (the read operations are a good start: "Select all" and "Enable selected" in the Read section).
 4. **Agent → Job access:** allow jobs, for example `team/app/main` (one job) or `team/**` (everything inside a folder).
 5. **Agent → Tokens:** tick the Docker confirmation and create a token. It is shown once. Give it to the agent as
    `JENKINS_GATEWAY_TOKEN` ([where](docs/agent-isolation.md#where-to-put-the-settings-and-the-token)), never in a

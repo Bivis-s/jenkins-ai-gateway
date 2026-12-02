@@ -113,7 +113,7 @@ public class JournalSettingsController {
     private String view(Model model, String submittedRetention, String submittedMiB) {
         VaultView v = vault.view();
         GatewaySettings s = v.settings() == null ? GatewaySettings.defaults() : v.settings();
-        model.addAttribute("active", "settings");
+        model.addAttribute("active", "settings-journal");
         model.addAttribute("revision", v.revision());
         model.addAttribute("choices", CHOICES);
         model.addAttribute("retention", submittedRetention != null ? submittedRetention.strip()

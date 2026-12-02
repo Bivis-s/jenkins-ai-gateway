@@ -84,8 +84,8 @@ The rules:
   Jenkins UI. Prefer the smaller of two designs that meet the same need.
 - **Nothing gets permission automatically.** A new operation, a new Jenkins address/endpoint, or a new
   administrative capability requires an explicit decision of the maintainer. A new operation is added to the
-  catalog **disabled**; it is never enabled by migration, default, "enable all reads" (unless it is a
-  read operation and the administrator presses that button) or any other implicit path.
+  catalog **disabled**; it is never enabled by migration, default or any other implicit path, only
+  by its own switch or a bulk change in which the administrator ticked it.
 - **Never remove or rename an operation id without a vault migration.** Enabled ids are stored in the vault;
   an id unknown to the catalog makes the vault `BLOCKED` (never repaired automatically). The ids are pinned
   by `src/test/java/io/jgw/vault/OperationIdStabilityTest.java`.

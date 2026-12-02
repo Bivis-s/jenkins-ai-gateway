@@ -148,8 +148,8 @@ class BatchLauncherTest {
         assertThat(e.operation()).isEqualTo("batch.launch");
         assertThat(e.source()).isEqualTo("ui");
         assertThat(e.batch()).isEqualTo(n);
-        assertThat(e.job()).isEqualTo("team_ok+4_" + java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")
-                .format(BatchTestSupport.T0.atZone(java.time.ZoneId.systemDefault())));
+        assertThat(e.job()).as("the default name carries the launch time in UTC, whatever the process time zone")
+                .isEqualTo("team_ok+4_2030-01-01T10:00:00");
         assertThat(e.error()).as("values only in the encrypted details").isNull();
         assertThat(e.sensitive().document()).contains("\"confirmedBy\":\"password\"").contains("\"outcome\":\"QUEUED\"")
                 .contains("\"queueId\":11").contains("SECRET-VALUE-1").contains("\"outcome\":\"SKIPPED\"");

@@ -262,4 +262,37 @@ class ApiHardeningTest {
         GatewayException timeout = new GatewayException(ErrorCode.TIMEOUT, null, null, null);
         assertThat(ApiPipeline.afterMutation(trigger, sent, timeout)).isSameAs(timeout);
     }
+
+    // ------------------------------------------------------------------ C26: a draft stored before the call failed
+
+    @Test
+    void aBatchesDraftCallThatFailsAfterTheDraftWasStoredSaysSoSoThatARetryDoesNotStoreItTwice() {
+        var draft = OperationCatalog.get("batches.draft");
+        io.jgw.core.JournalNotes stored = new io.jgw.core.JournalNotes();
+        stored.batch(42);
+
+        GatewayException locked = ApiPipeline.afterDraftStored(draft, stored, GatewayException.vaultLocked());
+        assertThat(locked.code()).isEqualTo(ErrorCode.VAULT_LOCKED);
+        assertThat(locked.getMessage()).isEqualTo(GatewayException.vaultLocked().getMessage());
+        assertThat(locked.hint()).contains("unlock").contains("already saved as batch #42").contains("batches.list");
+        assertThat(locked.journalMessage()).contains("#42 was saved");
+
+        GatewayException reRead = new GatewayException(ErrorCode.UPSTREAM_ERROR, "The batch storage failed.", null,
+                "Retry later.");
+        GatewayException after = ApiPipeline.afterDraftStored(draft, stored, reRead);
+        assertThat(after.code()).isEqualTo(ErrorCode.UPSTREAM_ERROR);
+        assertThat(after.getMessage()).isEqualTo("The batch storage failed.");
+        assertThat(after.hint()).doesNotContain("unlock").contains("already saved as batch #42")
+                .contains("before sending the draft again");
+
+        // a withheld secret stays identical to every other withheld response (decision C16)
+        GatewayException secret = GatewayException.secretInResponse();
+        assertThat(ApiPipeline.afterDraftStored(draft, stored, secret)).isSameAs(secret);
+        // nothing stored yet (a refusal before the insert saves nothing): unchanged
+        GatewayException refused = GatewayException.invalidArgument("runs", "bad");
+        assertThat(ApiPipeline.afterDraftStored(draft, new io.jgw.core.JournalNotes(), refused)).isSameAs(refused);
+        // other operations: unchanged, also with a batch number in their notes
+        assertThat(ApiPipeline.afterDraftStored(OperationCatalog.get("batches.create"), stored, refused))
+                .isSameAs(refused);
+    }
 }

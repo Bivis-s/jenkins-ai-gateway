@@ -17,42 +17,42 @@
 </head>
 <body>
 
-<nav th:fragment="navbar(active)" class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
+<nav th:fragment="navbar(active)" class="navbar navbar-expand-xl navbar-dark bg-dark mb-4">
     <div class="container" th:classappend="${adminSignedIn and delayedSending != null} ? 'flex-wrap'">
         <a class="navbar-brand" th:href="@{/}">Jenkins AI Gateway</a>
         <th:block th:if="${adminSignedIn}">
             <ul class="navbar-nav me-auto flex-wrap">
-                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'home'} ? 'active'" th:href="@{/}">Jobs</a></li>
-                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'batches'} ? 'active'" th:href="@{/batches}">Batches</a></li>
-                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'templates'} ? 'active'" th:href="@{/templates}">Templates</a></li>
-                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'history'} ? 'active'" th:href="@{/history}">Journal</a></li>
+                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'home'} ? 'active'" th:aria-current="${active == 'home'} ? 'page'" th:href="@{/}">Jobs</a></li>
+                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'batches'} ? 'active'" th:aria-current="${active == 'batches'} ? 'page'" th:href="@{/batches}">Batches</a></li>
+                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'templates'} ? 'active'" th:aria-current="${active == 'templates'} ? 'page'" th:href="@{/templates}">Templates</a></li>
+                <li class="nav-item"><a class="nav-link" th:classappend="${active == 'history'} ? 'active'" th:aria-current="${active == 'history'} ? 'page'" th:href="@{/history}">Journal</a></li>
                 <li class="nav-item">
                     <details class="menu nav-menu" id="nav-agent">
                         <summary class="nav-link" th:classappend="${active == 'operations' or active == 'access' or active == 'tokens' or active == 'guide'} ? 'active'">Agent ▾</summary>
                         <div class="menu-items">
-                            <a th:classappend="${active == 'operations'} ? 'active'" th:href="@{/agent/operations}">Operations</a>
-                            <a th:classappend="${active == 'access'} ? 'active'" th:href="@{/agent/access}">Job access</a>
-                            <a th:classappend="${active == 'tokens'} ? 'active'" th:href="@{/agent/tokens}">Tokens</a>
-                            <a th:classappend="${active == 'guide'} ? 'active'" th:href="@{/agent/guide}">Guide</a>
+                            <a th:classappend="${active == 'operations'} ? 'active'" th:aria-current="${active == 'operations'} ? 'page'" th:href="@{/agent/operations}">Operations</a>
+                            <a th:classappend="${active == 'access'} ? 'active'" th:aria-current="${active == 'access'} ? 'page'" th:href="@{/agent/access}">Job access</a>
+                            <a th:classappend="${active == 'tokens'} ? 'active'" th:aria-current="${active == 'tokens'} ? 'page'" th:href="@{/agent/tokens}">Tokens</a>
+                            <a th:classappend="${active == 'guide'} ? 'active'" th:aria-current="${active == 'guide'} ? 'page'" th:href="@{/agent/guide}">Guide</a>
                         </div>
                     </details>
                 </li>
                 <li class="nav-item">
                     <details class="menu nav-menu" id="nav-settings">
-                        <summary class="nav-link" th:classappend="${active == 'settings' or active == 'jenkins'} ? 'active'">Settings ▾</summary>
+                        <summary class="nav-link" th:classappend="${active == 'jenkins' or active == 'settings' or active == 'settings-batches' or active == 'settings-journal' or active == 'settings-display'} ? 'active'">Settings ▾</summary>
                         <div class="menu-items">
-                            <a th:classappend="${active == 'jenkins'} ? 'active'" th:href="@{/settings/jenkins}">Jenkins connection</a>
-                            <a th:href="@{/settings}">Limits and password</a>
-                            <a th:href="@{/settings/batches}">Batches</a>
-                            <a th:href="@{/settings/journal}">Journal</a>
-                            <a th:href="@{/settings/display}">Job display</a>
+                            <a th:classappend="${active == 'jenkins'} ? 'active'" th:aria-current="${active == 'jenkins'} ? 'page'" th:href="@{/settings/jenkins}">Jenkins connection</a>
+                            <a th:classappend="${active == 'settings'} ? 'active'" th:aria-current="${active == 'settings'} ? 'page'" th:href="@{/settings}">Limits and password</a>
+                            <a th:classappend="${active == 'settings-batches'} ? 'active'" th:aria-current="${active == 'settings-batches'} ? 'page'" th:href="@{/settings/batches}">Batches</a>
+                            <a th:classappend="${active == 'settings-journal'} ? 'active'" th:aria-current="${active == 'settings-journal'} ? 'page'" th:href="@{/settings/journal}">Journal</a>
+                            <a th:classappend="${active == 'settings-display'} ? 'active'" th:aria-current="${active == 'settings-display'} ? 'page'" th:href="@{/settings/display}">Job display</a>
                         </div>
                     </details>
                 </li>
             </ul>
-            <div class="d-flex gap-2 align-items-center">
+            <div class="d-flex flex-wrap gap-2 align-items-center navbar-actions">
                 <form th:if="${launchWindowMinutesLeft != null}" method="post" th:action="@{/launch-window/end}"
-                      class="d-flex align-items-center gap-1 text-light small" id="launch-window">
+                      class="d-flex align-items-center gap-1 text-light small text-nowrap" id="launch-window">
                     <span>Launches confirmed · <span th:attr="data-countdown-minutes=${launchWindowMinutesLeft}"
                           th:text="${launchWindowMinutesLeft} + ' min left'">7 min left</span> · </span>
                     <button type="submit" class="btn btn-link btn-sm text-light p-0 align-baseline">End now</button>
@@ -117,13 +117,23 @@
     </div>
 </div>
 
-<!--/* Tabs of the Settings screens. */-->
-<ul th:fragment="settingsTabs(tab)" class="nav nav-tabs mb-3">
-    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'jenkins'} ? 'active'" th:href="@{/settings/jenkins}">Jenkins connection</a></li>
-    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'limits'} ? 'active'" th:href="@{/settings}">Limits and password</a></li>
-    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'batches'} ? 'active'" th:href="@{/settings/batches}">Batches</a></li>
-    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'journal'} ? 'active'" th:href="@{/settings/journal}">Journal</a></li>
-    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'display'} ? 'active'" th:href="@{/settings/display}">Job display</a></li>
+<!--/* Tabs of the Agent screens: the same links, labels and order as the "Agent" menu of the navbar (checked by
+     UiNavigationTabsTest). A sub-page passes the tab of its section. */-->
+<ul th:fragment="agentTabs(tab)" class="nav nav-tabs mb-3" id="agent-tabs">
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'operations'} ? 'active'" th:aria-current="${tab == 'operations'} ? 'page'" th:href="@{/agent/operations}">Operations</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'access'} ? 'active'" th:aria-current="${tab == 'access'} ? 'page'" th:href="@{/agent/access}">Job access</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'tokens'} ? 'active'" th:aria-current="${tab == 'tokens'} ? 'page'" th:href="@{/agent/tokens}">Tokens</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'guide'} ? 'active'" th:aria-current="${tab == 'guide'} ? 'page'" th:href="@{/agent/guide}">Guide</a></li>
+</ul>
+
+<!--/* Tabs of the Settings screens: the same links, labels and order as the "Settings" menu of the navbar (checked by
+     UiNavigationTabsTest). */-->
+<ul th:fragment="settingsTabs(tab)" class="nav nav-tabs mb-3" id="settings-tabs">
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'jenkins'} ? 'active'" th:aria-current="${tab == 'jenkins'} ? 'page'" th:href="@{/settings/jenkins}">Jenkins connection</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'limits'} ? 'active'" th:aria-current="${tab == 'limits'} ? 'page'" th:href="@{/settings}">Limits and password</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'batches'} ? 'active'" th:aria-current="${tab == 'batches'} ? 'page'" th:href="@{/settings/batches}">Batches</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'journal'} ? 'active'" th:aria-current="${tab == 'journal'} ? 'page'" th:href="@{/settings/journal}">Journal</a></li>
+    <li class="nav-item"><a class="nav-link" th:classappend="${tab == 'display'} ? 'active'" th:aria-current="${tab == 'display'} ? 'page'" th:href="@{/settings/display}">Job display</a></li>
 </ul>
 
 <!--/* Prompt for the agent's own Docker access check (AGENTS.md section 0). The same text is in

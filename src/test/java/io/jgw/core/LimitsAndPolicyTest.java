@@ -14,8 +14,8 @@ class LimitsAndPolicyTest {
         Limits l = Limits.defaults();
         assertThat(l.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(l.operationTimeout()).isEqualTo(Duration.ofSeconds(30));
-        assertThat(l.triggersPerHour()).isEqualTo(20);
-        assertThat(l.stopsPerHour()).isEqualTo(10);
+        assertThat(l.triggersPerHour()).isEqualTo(30);
+        assertThat(l.stopsPerHour()).isEqualTo(30);
         assertThat(l.maxConcurrentOperations()).isEqualTo(4);
         assertThat(l.maxConcurrentDownloads()).isEqualTo(2);
         assertThat(l.logChunkBytes()).isEqualTo(64 * 1024);

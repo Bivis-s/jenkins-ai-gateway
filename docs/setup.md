@@ -80,14 +80,23 @@ configures the agent is in the **Agent** menu of the top bar.
 
 Every operation starts disabled. Enable what the agent needs:
 
-- **Enable all read operations** turns on the read-only ones. Tick several and use "Enable selected" or "Disable
-  selected"; "Disable all" switches everything off.
+- The page has two sections, **Read operations** and **Mutating operations** (side by side on a wide screen), each
+  with its own "Select all", "Enable selected" and "Disable selected". To turn on all read-only operations, tick
+  "Select all" in the Read section and press "Enable selected". One bulk change covers one section only, so read and
+  mutating operations are never changed together.
+- **Disable all operations**, at the top of the page, switches everything off.
 - The five changing operations, `builds.trigger`, `builds.stop`, `batches.create`, `batches.rerun` and
-  `batches.stop`, are enabled one at a time with their own button.
+  `batches.stop`, are in the mutating section. Enable them with their own button or together with "Enable selected",
+  which first asks you to confirm the list. The agent can still only trigger or stop jobs whose
+  [Job access](#6-agent--job-access-allowlist) rule grants that right.
 - `builds.trigger` trusts everything the job runs: if the agent can edit its `Jenkinsfile`, a trigger runs the
   agent's code. `builds.stop` stops *any* running build of a job with the `stop` right.
 - A batch with a job the agent may not trigger is saved as a draft that you launch yourself
   ([drafts](user-guide.md#batches-and-drafts-created-by-an-agent)).
+- `batches.draft` is in the read section although it is a POST: it sends nothing to Jenkins, but it saves the agent's
+  batch as a draft for you to review and launch, so "Select all" in the Read section ticks it too. Enabled with
+  `batches.create` disabled, it is a **drafts only** mode: the agent prepares batches and only you start them. A draft
+  you launch runs with your authority ([accepted risk](security.md#known-limits-and-accepted-risks)).
 - `me.get` and `me.journal` let the agent read its own rights, limits and journal instead of guessing.
 
 Every operation is described in [AGENT_API.md](../AGENT_API.md); the agent reads the same text from
@@ -104,10 +113,12 @@ The agent sees no job until a rule allows it. A rule says **which jobs** and **w
 ("Give access to jobs"):
 
 - **Jobs**: a job's full name (`a/b/c`) or a folder followed by `/**` (`a/b/**`), which matches everything inside
-  folder `a/b`, **but not the folder `a/b` itself**. No other wildcards;
+  folder `a/b`, **but not the folder `a/b` itself**, or `**` alone for all jobs ([below](#allowing-all-jobs)). No
+  other wildcards;
 - **Allow** with the rights *See jobs and builds* (`read`), *Start builds* (`trigger`) and *Stop builds* (`stop`);
   `trigger` and `stop` require `read`, and "Allow" without a ticked right is refused. A note next to a right links
-  to its operation while that operation is disabled (`builds.trigger`, `builds.stop`, or no read operation at all);
+  to its operation while that operation is disabled (`builds.trigger`, `builds.stop`, or no read operation at all).
+  Ticking *Start builds* also ticks *Stop builds* (with JavaScript); untick it if the agent must not stop builds;
 - or **Hide these jobs from the agent**: the rule is stored without rights, whatever boxes are ticked;
 - optional **Allowed parameter values** (`parameterConstraints`): parameter name -> allowed values. The *effective*
   value (sent by the agent or the Jenkins default) must be in the list. A constrained parameter that the job lacks
@@ -121,8 +132,31 @@ agent sees them only as navigation nodes. Jobs without a matching rule are invis
 explanations on the page (job name syntax, which rule wins, hiding, how parameter values are written) open with the
 "?" next to a field; the trigger and stop warnings are always shown.
 
+#### Allowing all jobs
+
+The rule `**` covers every job and folder in Jenkins, at any depth, **including jobs and folders created later**
+(decision [B8](decisions.md)). It is the least specific rule: any other rule that covers a job decides instead. What
+the agent can then reach is limited only by the permissions of the Jenkins user whose token the gateway uses, by the
+enabled operations and by the limits. With *Start builds* it can start any job, including deploy and administrative
+jobs; with *Stop builds* it can stop any running build, including builds it did not start.
+
+- Saving `**` with rights asks for a **separate confirmation** first: a dialog with this warning and the rights you
+  chose, then the master password. Without JavaScript the form comes back with the warning and a checkbox to tick.
+  The gateway refuses the rule without the confirmation, every time it is saved (also when only its note changes).
+  The Job access list marks the rule with an **all jobs** badge.
+- **Prefer narrower rules** (`team/**`) where they are enough. If you use `**`, combine it with "Hide" rules for what
+  the agent must not see or start, for example Hide `infra/**` or Hide `release/deploy-prod`: the more specific rule
+  wins, and hiding `infra/**` also hides the folder `infra` itself.
+- Allowed parameter values on `**` apply to every job, and a job without such a parameter cannot be started, so they
+  are rarely useful there; put them on narrower rules.
+- "Hide" `**` (no rights) needs no confirmation; with narrower "Allow" rules it changes nothing, because they win.
+- **Grant access** never proposes, creates or changes `**`.
+- A vault that contains `**` cannot be read by an older gateway version (unlock fails and the vault is shown as
+  blocked, without changing the file). Delete the rule before you downgrade.
+
 "Count matching Jenkins items" shows how many items each rule decides about; a rule that matches nothing probably has
-a typo. **Grant access** on a draft, template or hidden batch proposes rules for its jobs
+a typo. **Grant access** on a draft, template or hidden batch proposes rules for its jobs; when the agent needs to
+start builds, the proposed rules give read, trigger and stop
 ([user guide](user-guide.md#batches-and-drafts-created-by-an-agent)).
 
 ### 7. Agent → Tokens

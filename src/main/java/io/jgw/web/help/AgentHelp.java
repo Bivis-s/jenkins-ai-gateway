@@ -1,7 +1,6 @@
 package io.jgw.web.help;
 
 import io.jgw.core.ErrorCode;
-import io.jgw.core.HttpMethod;
 import io.jgw.core.Limits;
 import io.jgw.core.OperationCatalog;
 import io.jgw.core.OperationDescriptor;
@@ -86,7 +85,7 @@ public final class AgentHelp {
                     + d.summary());
         }
         if (disabled.size() == all.size()) {
-            lines.add("No operations are enabled yet: ask the administrator to enable them in the gateway UI (Agent > Operations).");
+            lines.add("No operations are enabled yet: ask the administrator to enable them in the gateway UI (Agent -> Operations).");
         }
         lines.add(DISABLED_PREFIX + (disabled.isEmpty() ? "none" : String.join(", ", disabled)));
         lines.add(OperationCatalog.TYPICAL_FLOW);
@@ -101,10 +100,10 @@ public final class AgentHelp {
 
     /**
      * Route with a short query hint, e.g. {@code /builds/log?job=&build=}: for GET operations the JOB and BUILD
-     * parameters plus every required parameter, in schema order; POST operations show the bare path.
+     * parameters plus every required parameter, in schema order; POST operations (JSON body) show the bare path.
      */
     static String routeHint(OperationDescriptor d) {
-        if (d.method() != HttpMethod.GET) {
+        if (d.takesJsonBody()) {
             return d.path();
         }
         List<String> names = new ArrayList<>();
@@ -142,9 +141,10 @@ public final class AgentHelp {
         StringBuilder sb = new StringBuilder();
         sb.append(h1).append(' ').append(d.id()).append(" - ").append(d.summary()).append("\n\n");
         sb.append('`').append(d.method()).append(' ').append(d.fullPath()).append("`\n\n");
-        sb.append(d.isMutating()
-                ? "Risk: mutating (changes Jenkins state). Body: JSON object, Content-Type: application/json.\n"
-                : "Risk: read-only. Parameters: query string.\n");
+        // the risk class and where the parameters travel are independent (decision C26): a READ operation may be POST
+        sb.append(d.isMutating() ? "Risk: mutating (changes Jenkins state)." : "Risk: read-only (sends nothing that changes Jenkins).")
+                .append(d.takesJsonBody() ? " Body: JSON object, Content-Type: application/json.\n"
+                        : " Parameters: query string.\n");
         sb.append("Response: ").append(switch (d.responseKind()) {
             case JSON -> "JSON envelope {\"requestId\", \"result\", \"truncated\", \"pagination\"}.";
             case TEXT -> "text/plain; charset=utf-8 body, metadata in X-Gateway-* headers.";
@@ -154,6 +154,8 @@ public final class AgentHelp {
         if (d.jobParam() != null) {
             sb.append("Policy: the job in '").append(d.jobParam()).append("' must be in the gateway allowlist with the '")
                     .append(right(d.requiredPermission())).append("' right.\n");
+        } else if (d.requiredPermission() == Permission.READ && d.takesJsonBody()) {
+            sb.append("Policy: every job involved must be in the gateway allowlist with the 'read' right.\n");
         } else if (d.requiredPermission() != Permission.READ) {
             sb.append("Policy: every job involved must be in the gateway allowlist with the 'read' and '")
                     .append(right(d.requiredPermission())).append("' rights.\n");
@@ -162,12 +164,12 @@ public final class AgentHelp {
         }
         if (!enabled) {
             sb.append("\n> **Currently disabled by the administrator.** Calls return FORBIDDEN. Ask the administrator to "
-                    + "enable `").append(d.id()).append("` in the gateway UI (Agent > Operations).\n");
+                    + "enable `").append(d.id()).append("` in the gateway UI (Agent -> Operations).\n");
         }
         sb.append('\n').append(d.description().strip()).append("\n\n");
 
         sb.append(h2).append(" Parameters\n\n");
-        if (d.method() == HttpMethod.GET) {
+        if (!d.takesJsonBody()) {
             boolean repeatable = d.params().stream().anyMatch(p -> p.repeatable() > 0);
             sb.append("Query string. Unknown parameters are rejected; give each parameter at most once")
                     .append(repeatable ? " (except those marked repeatable)" : "")
@@ -209,7 +211,7 @@ public final class AgentHelp {
                 generic.add("`" + code.name() + "` (" + code.httpStatus() + ")");
             }
         }
-        if (d.isMutating() && !d.errors().contains(ErrorCode.LIMIT_EXCEEDED)) {
+        if (d.takesJsonBody() && !d.errors().contains(ErrorCode.LIMIT_EXCEEDED)) {
             generic.add("`LIMIT_EXCEEDED` (413) for a body over " + Limits.JSON_BODY_MAX_BYTES / 1024 + " KiB");
         }
         sb.append("- Any operation: ").append(String.join(", ", generic)).append(".\n\n");

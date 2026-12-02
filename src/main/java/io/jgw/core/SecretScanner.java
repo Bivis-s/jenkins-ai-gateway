@@ -27,6 +27,7 @@ public final class SecretScanner implements SecretLeakDetector {
     private final List<String> literals;      // UTF-8 bytes of each literal, as ISO-8859-1 strings
     private final List<byte[]> digests;
     private final int carryLength;
+    private final boolean lineFeedInLiteral;
 
     /**
      * @param literalSecrets    secrets to match literally (e.g. the Jenkins API token); empty arrays ignored.
@@ -52,6 +53,7 @@ public final class SecretScanner implements SecretLeakDetector {
         this.literals = List.copyOf(lits);
         this.digests = List.copyOf(ds);
         this.carryLength = max - 1;
+        this.lineFeedInLiteral = lits.stream().anyMatch(l -> l.indexOf('\n') >= 0);
     }
 
     /**
@@ -75,6 +77,23 @@ public final class SecretScanner implements SecretLeakDetector {
     /** A detector that never finds anything (nothing configured). */
     public static SecretScanner none() {
         return new SecretScanner(List.of(), List.of());
+    }
+
+    /**
+     * The longest UTF-8 byte sequence this scanner matches: the longest literal secret or an agent token
+     * ({@link AgentTokens#TOKEN_LENGTH} bytes), whichever is longer. It is also what a stream scanner carries between
+     * chunks ({@code maxSecretBytes() - 1} bytes), so the hold-back at the live end of a log (decision D12) follows the
+     * secrets that are actually configured.
+     */
+    @Override
+    public int maxSecretBytes() {
+        return carryLength + 1;
+    }
+
+    /** Agent tokens and the Basic credential never contain a line feed; a literal secret could in theory. */
+    @Override
+    public boolean secretMayContainLineFeed() {
+        return lineFeedInLiteral;
     }
 
     @Override

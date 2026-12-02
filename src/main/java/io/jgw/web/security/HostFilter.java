@@ -80,7 +80,9 @@ public final class HostFilter extends OncePerRequestFilter {
         response.setContentType("application/json");
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setHeader("Connection", "close");
-        String head = "{\"requestId\":\"" + UUID.randomUUID() + "\",";
+        String requestId = UUID.randomUUID().toString();
+        response.setHeader("X-Gateway-Request-Id", requestId); // like every response of the gateway
+        String head = "{\"requestId\":\"" + requestId + "\",";
         response.getOutputStream().write(head.getBytes(StandardCharsets.UTF_8));
         response.getOutputStream().write(rejectionTail);
         response.flushBuffer();

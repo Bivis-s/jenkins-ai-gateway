@@ -314,7 +314,7 @@ class LogsTest {
             }
         };
         ConsoleLog.TailCollector tail = new ConsoleLog.TailCollector(LogQueryLimits.MAX_TAIL, Limits.DEFAULT_LOG_CHUNK_BYTES);
-        LogLineReader.Result res = LogLineReader.read(in, Long.MAX_VALUE, false, Harness.detector().newScanner(), tail);
+        LogLineReader.Result res = LogLineReader.read(in, Long.MAX_VALUE, false, Harness.detector().newScanner(), tail, null);
         assertThat(res.eof()).isTrue();
         assertThat(res.peakLineBufferBytes()).isLessThanOrEqualTo(LogLineReader.MAX_RAW_LINE_BYTES);
         assertThat(tail.peakBytes()).isLessThanOrEqualTo(Limits.DEFAULT_LOG_CHUNK_BYTES + Limits.LOG_MAX_LINE_CHARS * 3L + 64);
@@ -322,7 +322,7 @@ class LogsTest {
 
         ConsoleLog.GrepCollector grep = new ConsoleLog.GrepCollector("x", false, 10, 1000, Limits.DEFAULT_LOG_CHUNK_BYTES);
         LogLineReader.read(new ByteArrayInputStream(("x".repeat(10_000_000) + "\n").repeat(3).getBytes()), Long.MAX_VALUE,
-                false, Harness.detector().newScanner(), grep);
+                false, Harness.detector().newScanner(), grep, null);
         assertThat(grep.text()).contains(LogText.LINE_CUT_MARKER);
         assertThat(grep.outputBytes()).isLessThanOrEqualTo(Limits.DEFAULT_LOG_CHUNK_BYTES + 3L * (Limits.LOG_MAX_LINE_CHARS + 64));
     }

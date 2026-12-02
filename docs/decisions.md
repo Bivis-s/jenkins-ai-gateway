@@ -93,7 +93,8 @@ as `a/**`; otherwise `a/secret` (e.g. a pipeline that is also the parent of bran
 stay reachable through `a/**` although the administrator clearly meant to hide that subtree. An exact rule for
 `a/secret` still wins. Prefix rules *with* `read` keep the strict-descendant meaning. Containers are detected
 structurally (an item with a `jobs` property is a container, whatever its class) and are never triggered or
-stopped (`UNSUPPORTED_OBJECT`, see C11).
+stopped (`UNSUPPORTED_OBJECT`, see C11). **Refinement: see B8** (the rule `**` for all jobs, rooted at the Jenkins
+root; the refinement above applies to it like to any broader prefix).
 
 **B2. Job name rules** (`JobName`). A job is addressed by its Jenkins full name: 1 to 20 segments separated by
 `/`, each 1-255 characters; empty segments, `.`, `..`, control characters, `\`, `?`, `#` and `;` are rejected, and
@@ -134,6 +135,35 @@ exclusion silently; a form without the choice counts as "Allow". The allowlist m
 validation, and the master password and revision flow (section 2 of AGENTS.md) are unchanged: this is wording and
 form layout only. The trigger and stop warnings stay always visible; the syntax and precedence explanations sit
 behind a "?" (E24). A note next to a right links to the operation that is disabled.
+
+**B8. The rule `**` allows all jobs, with a separate confirmation** (decided by the maintainer; `AllowRule`,
+`Allowlist`, `VaultAdminService`, `JobsController`, `fragments/rule-form.html`, `app.js`). A bare `**` used to be
+rejected; it is now a valid pattern, because in a personal setup the administrator may want the agent to work with the
+whole Jenkins without writing one rule per top-level folder. **Semantics:** `**` is a prefix rule whose base is the
+Jenkins root. It covers every job and folder at any depth, including top-level items and items created later, and it
+is the least specific rule: any exact or `folder/**` rule that covers a job decides instead of it (rights are not
+merged), so a more specific "Hide" rule (`team/secret/**`, with the B1 refinement that also hides the item
+`team/secret`, or an exact exclusion) still hides those jobs, and a more specific rule with fewer rights still limits
+them. What the agent can reach is then bounded only by the permissions of the Jenkins user whose token the gateway
+uses, the enabled operations and the limits; parameter constraints on `**` apply to every job and fail closed (B4).
+Still rejected: `*`, `**` anywhere but alone or as a trailing `/**` (`a/**/b`, `**/x`), `/**` without a folder, and
+regular expressions. **Confirmation:** every request to `addRule`, `updateRule` or `replaceRules` that would store a
+`**` rule with the read right (a new one, a change of rights, constraints or note, renaming a rule to `**`, or a whole
+list that keeps it unchanged) needs `allJobsConfirmed`; without it the service refuses with `INVALID_ARGUMENT` (field
+`allJobsConfirmed`) and writes nothing. Like A11, the check depends only on the request and runs before the master
+password, so it reveals nothing and spends no re-entry attempt. A "Hide" `**` (no rights), deleting a rule and saving
+other rules need no confirmation. This is the simplest rule that is never wrong: the vault does not compare with the
+stored `**`. In the UI, saving a readable `**` opens a separate dialog with an always-visible warning that names the
+chosen rights, before the master password dialog; the flag is set for that submit only and is never carried into a
+re-rendered form, so a retry after a wrong password asks again. Without JavaScript the refused form is re-rendered
+with the warning and a confirmation checkbox. The Job access list marks a readable `**` with an "all jobs" badge.
+**Grant access never creates or widens `**`:** `VaultAdminService.addRules` refuses a `**` rule in `add` or `replace`
+before the master password, and `AccessGrants` never proposes it (top-level jobs have no common folder, so only exact
+rules are offered); a grant below an existing `**` copies its rights and constraints like below any prefix (H11).
+**Compatibility:** the vault format is unchanged, but a vault that contains `**` cannot be read by an older gateway
+version: its rule validation rejects the pattern while decoding the payload, so the unlock fails and the vault becomes
+`BLOCKED` (`INTEGRITY_FAILURE`, E3) without changing the file. Starting the current version again (or restoring a backup
+without `**`) works; delete the `**` rule before downgrading.
 
 ## C. Agent API behaviour
 
@@ -233,7 +263,8 @@ for every operation; help and status stay available; the counter is in memory an
 literal `base64(user:token)` (the Basic credential) is scanned as well as the token. (5) Error texts a handler
 builds from Jenkins data (message, field, hint) are scanned in `ApiPipeline.screen` before rendering; values
 the agent sent itself (at least 20 characters) are removed before that scan, so an echo of the agent's own
-input cannot be used as an oracle either. The agent help deliberately does not describe this mechanism.
+input cannot be used as an oracle either. The agent help deliberately does not describe this mechanism. A secret being
+printed at the live end of a running build's log is not returned in pieces either (D12).
 
 **C17. Trigger parameters named `delay`, `token`, `json`, `Submit` or `cause` are refused** with
 `UNSUPPORTED_OBJECT` before any POST (`BuildsTriggerHandler`). `buildWithParameters` reads these
@@ -245,7 +276,7 @@ Jenkins endpoint of one request are read consistently (re-read while the policy 
 **C18. `me.get` and `me.journal`: the agent can read its own rights and its own journal** (`AgentSelfService`,
 `OperationCatalog.LOCAL_OPERATION_IDS`). Without them an agent learns its rights by trial and error, which fills
 the journal with refusals. Both are ordinary catalog operations (READ, **disabled** by default like every new
-operation, enabled by the administrator, also by "Enable all read operations"), go through the same pipeline
+operation, enabled by the administrator, also by "Enable all read operations"; that button was removed by E26), go through the same pipeline
 steps (Host, vault, token, enabled, schema, limits, journal, secret scan of the answer) and are answered by the
 gateway itself without contacting Jenkins. `me.get` returns the token's name, creation and expiry time, the
 enabled and disabled operation ids, the allowlist rules (pattern, rights, parameter constraints; never the
@@ -273,8 +304,9 @@ is valid; only the data is ambiguous.
 `TemplatesListHandler`, `HourlyBudget`, `OperationLimiter.reserve`, `JournalNotes`). The agent can read and start
 batches with eight operations: `batches.params`, `batches.list`, `batches.get`, `batches.download` and
 `templates.list` (READ) and `batches.create`, `batches.rerun` and `batches.stop` (MUTATE). Like every new operation
-they are **disabled** by default; "Enable all read operations" enables only the five reads, and each mutating one is
-enabled on its own. They go through the same pipeline steps as every operation and use the same launcher,
+they are **disabled** by default; "Enable all read operations" enables only the five reads, and the mutating ones are
+enabled with their own buttons or in the mutating section's bulk form (E25). *Refined by E26: the "Enable all read operations" button was removed; read operations are enabled with their own switches or the Read section's bulk form.* A ninth batch operation, `batches.draft`
+(READ, but POST with a JSON body), saves a checked draft for the administrator on purpose: C26. They go through the same pipeline steps as every operation and use the same launcher,
 tracker, stop and archive code as the admin UI (H4-H9). **Routes:** every API path belongs to exactly one operation
 (`ApiRoutes` refuses a second one, so a wrong method is always the 405 refusal of that operation, C1); `GET
 /api/v1/batches` is `batches.list`, so creating a batch is `POST /api/v1/batches/create`, and one batch is read
@@ -354,7 +386,9 @@ agent cannot launch, rerun, stop or download a draft. A token keeps at most `dra
 nothing is saved and the call fails with `LIMIT_EXCEEDED`. Count and hourly limits are checked before the rights,
 so a draft is never larger than a batch the agent could start. **Considered and rejected:** refusing without a draft
 (the agent's work would be lost and it would try other jobs) and launching the allowed jobs only (a partial batch
-the agent did not ask for).
+the agent did not ask for). A draft the agent sends for review on purpose, with every check except sending, is the
+separate operation `batches.draft` (C26); it never falls back to the draft described here, and this entry is unchanged
+by it.
 
 **C24. Agent API: optional `delaySeconds`, recommendation values, waiting runs in `batches.get`**
 (`OperationCatalog`, `BatchOperationHandler`, `BatchesGetHandler`, `AgentSelfService`, `DelaySchedule`; H19).
@@ -376,6 +410,108 @@ carries the limits the agent must read before a batch; without `me.get` the agen
 rejected:** fixed numbers in the help text (they would drift from the administrator's settings), a separate settings
 operation (a new operation needs its own enablement for display data), and enforcing a delay (the maintainer decided
 on a recommendation only).
+
+**C25. Default hourly limits: 30 build triggers and 30 build stops** (decided by the maintainer; `Limits`,
+`docs/reference.md`; the budget itself is unchanged, C6 and C13). The defaults were 20 triggers and 10 stops per hour;
+they are now 30 each. The minimums and maximums stay 1 to 200 triggers and 1 to 100 stops per hour. The limits are
+stored in the vault (`PolicySnapshot.initial()` at setup), so the new defaults apply only to vaults created from now
+on: an existing installation keeps its stored values, and nothing raises them on unlock or upgrade (a protective limit
+is never widened implicitly, as in E19), until the administrator changes them under Settings, Limits and password,
+with the master password like every policy change (invariant 2). Context: a batch takes one trigger entry per run and
+`batches.stop` one stop entry per queued or running run (C20), so one batch of the default size (15 runs, "Runs in one
+batch") used up most of the old trigger default and more than the old stop default; the hourly budget remains a brake
+on an agent that triggers or stops in a loop.
+
+**C26. `batches.draft`: the agent saves a checked batch as a draft for the administrator; risk class and HTTP method are
+independent** (decided by the maintainer; `OperationCatalog`, `io.jgw.batch.BatchesDraftHandler`,
+`AgentLaunches.saveDraftForReview`, `LaunchService.saveDraftForReview` and `FOR_REVIEW`, `BatchRecord.isForReview`,
+`OperationDescriptor.takesJsonBody`, `ApiPipeline`, `AgentHelp`, `batch.html`, `batches.html`; route
+`POST /api/v1/batches/draft`). Until now a draft existed only as a by-product of a refusal (C23), so an agent with the
+trigger right on every job could not ask the user to review a batch before it starts. **The operation:** it takes the
+parameters of `batches.create` without `waitForStartSeconds` (`name`, `runs` or `template`, `delaySeconds`; the same
+schema rules) and answers with the draft's number, status `DRAFT`, its runs (position, job, status, and `skipReason` for
+a job that Jenkins does not know or that is disabled) and a hint to tell the user to launch it in the gateway UI, built
+from explicit fields of one read of the stored draft, never a parameter value. **Checks:** everything `batches.create`
+checks except sending, in this order: an unknown, hidden or damaged template is `NOT_FOUND` like an unknown one, and
+'runs' may not have more entries than the template; "Runs in one batch" (`LIMIT_EXCEEDED`); `read` (not `trigger`) on
+every job, refused with the allowlist's `FORBIDDEN`, identical for an existing and an unknown job and before Jenkins is
+contacted; "Unlaunched agent drafts per token" (`LIMIT_EXCEEDED`, nothing saved, also before Jenkins is contacted and
+again, authoritatively, in the transaction that stores the draft); then every job definition is read and every value is checked as `batches.create`
+checks it: folders and jobs with parameters the gateway cannot send are `UNSUPPORTED_OBJECT`, a wrong value is
+`INVALID_ARGUMENT`, and the parameter constraints of the job's rule apply when that rule grants trigger (`FORBIDDEN`,
+B6); a rule with read only has no constraints to apply, because constraints belong to the trigger right. Unknown and
+disabled jobs become runs without values, as the SKIPPED runs of `batches.create`; such a run is skipped at the
+administrator's launch if the job is still unknown or disabled then. Any refusal before the draft is stored saves
+nothing; a call that fails after the draft was stored (the answer cannot be built, or the vault locks) tells the agent
+the draft's number and to check `batches.list` before sending it again, except a response withheld by the secret
+scanner, which stays identical to every other (C16). There is no fallback to
+the unchecked draft of C23, which stays as it is for `batches.create` and `batches.rerun`. **Nothing is sent:** the only
+Jenkins requests are the reads of the definitions; no hourly trigger entry is reserved (an exhausted window does not
+block a draft); the concurrency limit applies as to every call. **Storage:** the draft is stored by the same code and in
+the same format as a C23 draft (the values as the agent passed them, no definitions or job kinds), counted by the same
+per-token counter, launched, changed, granted access for and deleted by the administrator exactly as before (H11), and
+the agent cannot launch, rerun, stop or download it; `batches.get` and `batches.list` show it with status `DRAFT` like
+any batch the agent may read. The only difference is the value `review` in the sealed `confirmed_by` column, which is
+`null` for a C23 draft (no new column, no change of `batches.db` or of sealing, H15): the draft page and the Batches
+list show "Sent for review by agent <token name>" / "for review" instead of the missing-rights text, and the
+`batch.draft` document of the call's journal record has `forReview: true`. The value is display only: `BatchLauncher`
+grants it no authority, and the administrator's launch replaces it with `password` or `window`. Both kinds of draft
+page show the always visible notice that launching runs the draft with the administrator's authority and gives the
+agent no rights. **READ, by the maintainer's decision:** no request that changes Jenkins is sent, so it is in the Read
+section of the Operations screen, is added **disabled** like every new operation, and "Enable all read operations"
+enables it when the administrator presses that button (*refined by E26:* that button was removed; `batches.draft` is
+enabled with its own switch or the Read section's bulk form); the summary, the description, the Operations screen and the
+documentation say plainly that it stores drafts in the gateway. Enabling `batches.draft` and leaving `batches.create`
+disabled is a "drafts only" mode: the agent prepares batches and only the administrator starts them. **Why a separate
+operation** and not a `draft` flag of `batches.create` or a policy setting: no change of the vault format, a switch
+that is visible on its own on the Operations screen, and disabled by default; a flag would make the mutating switch
+cover a read-only use, and a setting would be one more vault field. No draft mode of `batches.rerun` was added.
+**Risk class and HTTP method are now independent:** POST, because `runs` is nested and build parameter values must not
+travel in a URL. A MUTATE operation is still always POST (`OperationDescriptor` refuses anything else), but a READ
+operation may be POST. Everything that depended on "READ means GET" now follows the method
+(`OperationDescriptor.takesJsonBody`): the choice between query and JSON body in `ApiPipeline` (so the 64 KiB body
+limit, depth 16, duplicate keys, unknown fields, the JSON `Content-Type` and "no query string" apply to this POST as to
+every other), the raw job journaled for an early refusal (C14, query only), the help's parameter text, route hint and
+the generic `LIMIT_EXCEEDED` for an oversized body, and the "Risk" line, which now states the risk class and the
+parameter location separately. Things that are about risk stay on the risk class: the Operations sections and bulk
+groups (E25), "Enable all read operations" (removed by E26), the always-journaled mutating attempt and the "POST possibly sent" hint
+after a lock (C13, C15), the hourly windows (keyed on the operation id) and the 405 answer (the route's own method,
+C1). The help conventions line now says "GET takes query params; POST takes a JSON body". **Accepted risk:** a draft
+is launched with the administrator's authority, so the agent's trigger right and, for jobs where the agent has only
+read, the rule's parameter constraints do not limit what a launched draft does; an agent with only read can propose a
+launch of any job it can read with any values the job accepts. The protection is the administrator's review on the
+draft page, which lists every job and value; "Unlaunched agent drafts per token" bounds the volume. Listed in
+[security.md](security.md#known-limits-and-accepted-risks).
+
+**C27. A file left out of an agent's archive for a secret counts as a withheld response** (`ArchiveResult.secretHits`,
+`JournalNotes.secretHits`, `ApiPipeline`; completes C16 for C22). `batches.download` delivers the archive and lists a
+log with a secret in `manifest.txt` as "secret detected" (C22, D9), so the answer itself says that the scanner found
+something. Without counting, an agent that can make builds print guesses could read that signal as often as it likes,
+which C16 (3) exists to prevent. Every such file, and a download cut because a secret appeared in the second read, now
+counts as one hit of the calling token, exactly like a withheld response: after 5 within one hour the token is paused.
+The manifest text is unchanged (the administrator's download uses the same code and needs the reason). The
+administrator's own downloads are not counted.
+
+**C28. Values on a draft page show characters that cannot be seen** (`UiFormat.visible`, `batch.html`,
+`fragments/batch-grid.html`). The review of a draft (C23, C26) is only as good as what the page shows. A parameter
+value may contain any character, including direction overrides, zero-width characters and control characters, which
+are invisible or reorder the visible text. The stored values of a batch are therefore shown with every such character
+written out as `<U+202E>` (control characters except line feed and tab, format characters, line and paragraph
+separators, lone surrogates, private-use and unassigned characters). Only the display changes: the stored value and
+what is sent to Jenkins are untouched, and such values are not refused, because a job may legitimately need them.
+
+**C29. A gateway secret in a parameter value is neither journaled nor shown** (`web.api.JournalSecrets`, `ApiJournal`,
+`UiJournal`, `BatchesController`; enforces invariant 1). Build parameter values and batch names are text someone
+typed. They are recorded in the journal details and listed on the batch page, so a value that contains the Jenkins
+token, its Basic credential or an agent token put that secret into the journal and the web UI. Every journal entry is
+now checked before it is written: a job, build or error text, a parameter value, or a value inside the event document
+that contains one of these secrets is replaced by "(withheld: contains the Jenkins token or an agent token)"; a
+document that cannot be cleaned value by value is withheld as a whole. The values listed on a batch or draft page get
+the same placeholder. **Unchanged:** the call itself is not refused and the value is stored with the batch and sent to
+Jenkins as given. Refusing was rejected: it would give the agent a new answer that depends on a secret (C16), and the
+check that an echoed secret is withheld relies on such a build (`SecretEchoIntegrationTest`). **Not covered:** the
+form that edits the values of a rerun or a draft shows the stored value, because it is what will be sent; a batch name
+is shown as typed (archive file names withhold it, C22). Entries written before this rule are not rewritten.
 
 ## D. Logs, artifacts, upstream responses
 
@@ -435,7 +571,8 @@ log can be far larger than memory and must not reach the browser if it contains 
 is skipped. The second read copies exactly the counted bytes (a running build's log may have grown; the new text is
 not included) and scans them again; a secret found then aborts the download, because the entry is already partly
 written. This doubles the log traffic to Jenkins; a temporary copy on disk was rejected because the root file system
-is read-only and nothing from Jenkins is stored. Binary artifacts are not scanned (D4).
+is read-only and nothing from Jenkins is stored. Binary artifacts are not scanned (D4). Of a running build, the
+first read counts the log without its last bytes (D12).
 
 **D10. Not done: file sizes in the download table.** The selection table shows which run has which file, but no
 sizes. Jenkins' artifact list has no sizes; asking for them costs one request per artifact (a `HEAD` per file, which
@@ -444,6 +581,101 @@ checked per file during the download and every skipped file is listed with the r
 size cannot lead to a silently incomplete archive. Revisit if administrators regularly hit the archive limit without
 knowing why. Cheap option then: remember the sizes of files already downloaded (from the manifest data) and show them
 for those files only, without extra requests to Jenkins.
+
+**D11. `logs.download`: the complete log of one build as a raw file** (decided by the maintainer; `OperationCatalog`,
+`io.jgw.jenkins.LogsDownloadHandler`, `io.jgw.core.TwoPassLog`, route `GET /api/v1/builds/log-file`). A new READ
+operation with the parameters of `logs.get` (`job`, `build`, default `lastBuild`) returns the whole console log of one
+build in one response, as an `application/octet-stream` attachment named `<job>_<number>_console.log` (the file name
+is built from the validated job name, `/` replaced by `__` and other characters outside `A-Z a-z 0-9 . _ + -` by `_`,
+and the resolved build number; never from Jenkins headers). It exposes nothing new: the agent can already read the
+same text in chunks with `logs.get` (range mode reaches every byte) and every run's complete log through
+`batches.download`. **A separate operation, not a "full" mode of `logs.get`:** the log chunk limit of `logs.get`
+protects the agent's context, and an installation where `logs.get` is enabled must not silently gain a new capability;
+like every new operation, `logs.download` is added disabled, is never enabled by migration or default, and is enabled
+only by its own switch or by "Enable all read operations" when the administrator presses it (*refined by E26:* that
+button was removed; the Read section's bulk form is the other explicit way). A vault without the id
+simply has it disabled (no vault change). **Raw, like the archive:** the bytes of `consoleText` are passed on
+unchanged (ANSI and control characters, long lines), the same bytes the batch archive writes to `console.log`; the
+catalog tells the agent to save it with `curl -o` and to use `logs.get` with `grep` or `tailLines` to look for an
+error. **Reads, scanning and limits are those of the archive (D9):** the job and build are resolved to a number first
+(the `fullName` check, B3), then `consoleText` is read twice with the shared `TwoPassLog`: the first read scans for the
+Jenkins token and agent tokens and counts the bytes; a secret fails the call before any byte with the answer of every
+withheld response (C16: `UPSTREAM_ERROR`, the generic message, no hint, journaled as "Secret detected", counted by the
+per-token pause), and a log larger than the artifact size limit fails with `LIMIT_EXCEEDED`. The second read sends
+exactly the counted bytes (`Content-Length`; of a running build, later output is not included) and scans them again;
+a secret then, or a shorter log, cuts the transfer (text sent before that point has reached the client, as in D9). The
+call is a `BINARY` download: the artifact download time bounds the whole call and it takes one concurrent download
+slot, like `artifacts.download`; no new setting or vault field. `consoleText` is requested without following any
+redirect. Nothing is buffered or written to disk. **`batches.download` is unchanged:** archive logs are still included
+only while `logs.get` is enabled (C22), not `logs.download`; both give the agent the same text, so tying the archive to
+the operation that has been in use avoids changing what an existing installation returns. **Considered and
+rejected:** removing ANSI and control characters (the file would differ from the archive and from Jenkins, and the
+agent is told not to read it into its context), and one read with a temporary file or memory buffer (D9).
+The last bytes of a running build's log are held back (D12).
+
+**D12. The live end of a running build's log is held back** (decided by the maintainer;
+`SecretLeakDetector.holdBackBytes`/`holdBack`, `LogLineReader`, `LogsGetHandler`, `TwoPassLog`, `StagesLogHandler`).
+The scanner finds a secret only when all of it is in one response. A build that is printing a secret while the agent
+follows its log could otherwise hand it over in pieces: the first bytes in one chunk, the rest in the next, each piece
+harmless on its own. While a build is running, the gateway therefore never returns the last
+`H = (longest secret form the detector matches, in UTF-8 bytes) - 1` bytes of what Jenkins has written so far: the
+API token, the Basic credential `base64(user:token)` (its length depends on the user name) and agent tokens (47 bytes),
+so `H` is at least 46. Every proper prefix of a secret at the live end then lies inside the held-back part; once the
+secret is complete it is in one response and withheld as before (C16, unchanged). `H` is derived from the detector of
+the call, not configured; no setting, vault field or stored format changed. **Where and how "running" is known:**
+`logs.get` uses `X-More-Data` of the same `progressiveText` response (absent once the log is complete, so a missing
+header can only mean finished); `logs.download` and the `console.log` of a batch archive (UI and agent, the same code)
+ask `HEAD progressiveText` for `X-More-Data` once before the first read (the request of D1, no new endpoint) and count
+`H` bytes fewer in the first read (`TwoPassLog`), so the second read copies the shorter, scanned length; `stages.log`
+and the UI stage log hold back the text of a step whose status in the stage's `wfapi/describe` is not final (SUCCESS,
+FAILED, UNSTABLE, ABORTED, NOT_EXECUTED) unless the run itself has a final status (`nodeStatus` of `wfapi/log` is not
+used: measured to say SUCCESS while the step was still running). Unknown or missing states count as running: the
+fail-safe answer is less text, never a piece of a secret. **logs.get semantics:** in range mode
+`X-Gateway-Log-Next-Start` points at the first held-back byte (computed back from `X-Text-Size`, so it never lies
+beyond it) and `X-Gateway-Log-More` stays true while the build runs; a chunk can be empty, so the agent waits before
+the next call. In tail and grep mode the last unfinished line and the held-back bytes are not used and Next-Start points
+at them. Because no secret contains a line feed (a literal that does disables this), only the bytes after the last
+line feed within the last `H` bytes need to wait; a complete line is never delayed. The cut never falls inside a UTF-8
+character, an escape sequence or a console note. A finished build's log is returned byte for byte. **Cut at the start
+of a window:** `wfapi/log` returns only the last 10240 characters of a long step log (`hasMore`), starting inside a
+line; that partial first line is left out, because it could begin inside a secret. tail and grep already skip the
+partial first line of their scan window. **Not covered:** secrets other than the scanned kinds and binary artifacts
+(D4), as before. **Cost:** one extra `HEAD` per `logs.download` and per archived log; the agent sees the newest few
+bytes of a running build a little later.
+
+**D13. A range read scans the text around its start** (`LogsGetHandler.scanAround`; extends D12 and invariant 9). The
+agent chooses `start` of a `logs.get` range read. A read that begins inside a secret returned the rest of it, because
+the scan of that read alone never sees the whole secret; this held for finished and running builds. A secret that lies
+across `start` begins at most `H` bytes before it and ends at most `H` bytes after it (`H` as in D12). For `start > 0`
+the gateway therefore reads the text before `start` once more (one request, shared with D15; Jenkins sends up to three
+bytes for one byte of the log, which the lengths allow for), feeds the part around `start` to a scanner of its own and
+returns none of it;
+a hit is the standard withheld answer (C16, counted like every hit). The offsets of the read itself are unchanged, so
+D3 still holds: nothing is skipped. A read from offset 0 and a read at or beyond the end of the log make no extra
+request. **Considered and rejected:** dropping the first partial line of a range read, as tail and grep do for their
+window (it would skip text when a follow continues inside a line, against D3), and reading the look-behind in the same
+request (the offset of the first byte to return cannot be found reliably in a body where Jenkins has inserted carriage
+returns). **Cost:** one small extra GET per range read that does not start at 0.
+
+**D14. The next offset of a cut range read also allows for bytes Jenkins could not decode** (`LogsGetHandler`,
+`ConsoleLog.replacementCount`; refines D3). Jenkins decodes the log file before sending it and writes U+FFFD (three
+bytes) for every byte it cannot decode, so the body can be longer than the part of the file it stands for by more than
+the inserted carriage returns. The estimate of D3 then pointed beyond the text actually returned and the next read
+skipped some. Each U+FFFD in a cut chunk is now counted as one byte of the file, the least it can stand for; a log that
+really contains that character makes the next read repeat a little, as D3 allows. **Still not covered:** a build log
+in a charset other than UTF-8, where Jenkins turns one byte into two or three for every non-ASCII character; the
+gateway cannot tell this from UTF-8 text, and following such a log with a small `maxBytes` can skip text. A read that
+would start inside a secret is withheld in every case (D13).
+
+**D15. A range read that starts inside a console note returns none of the note** (`LogsGetHandler.lookBehind`,
+`ConsoleLog.endsInsideNote`). Jenkins stores hidden console notes in the log (`ESC[8mha:` + encoded data + `ESC[0m`,
+often several hundred bytes); the gateway removes a note when it sees its head. A range read whose `start` the agent
+chose inside a note began with the rest of the encoded data as if it were text. The read of the text before `start`
+(D13) now goes back 4096 bytes: when the last note head in it is not closed before `start`, the bytes up to the note's
+end are left out of the returned text. They are not log text, so D3 holds; the offsets are unchanged. The place where
+the read begins is found by matching its first bytes in the text read before it; when that is not possible (no unique
+match, or a note longer than 4096 bytes), the read is returned as before. Offsets from `X-Gateway-Log-Next-Start`
+never point into a note, so only reads with a self-chosen `start` were affected.
 
 ## E. Vault, admin, journal
 
@@ -584,7 +816,9 @@ verified in the backend for every change (invariant 2). "Disable all" also asks 
 a policy change, and an admin session alone must never change policy, even in the restrictive direction (a
 stolen session could otherwise switch off the agent's work). Bulk enabling refuses `builds.trigger` and
 `builds.stop`; mutating operations are enabled only one at a time, next to their warning, in the UI
-and in `VaultAdminService.setOperationsEnabled`. A bulk change is one vault revision and one journal record.
+and in `VaultAdminService.setOperationsEnabled`. *Replaced in part by E25:* mutating operations can now be enabled in
+bulk, in a section and bulk form of their own; read and mutating operations are never changed in one bulk request. A
+bulk change is one vault revision and one journal record.
 
 **E18. Journal retention and size limit are administrator settings; the journal can be exported**
 (`SqliteJournal`, `JournalSettingsController`, `HistoryController`, `GatewaySettings`; replaces E7's fixed limits).
@@ -684,6 +918,39 @@ never as built HTML and never from text supplied by Jenkins or the agent. Each l
 that the id exists on the target page, so renaming an id cannot break a link silently. Explanations longer than two
 sentences, or needed only sometimes, sit behind a "?" (`<details>`) that opens in place without JavaScript; security
 warnings are never hidden. Texts for the agent (API errors, help) stay plain text.
+
+**E25. Mutating operations can be enabled in bulk; read and mutating bulk changes stay separate** (decided by the
+maintainer; `OperationsController`, `operations.html`, `fragments/operation-row.html`, `app.js`,
+`VaultAdminService.setOperationsEnabled`; replaces the "one at a time" rule of E17). The Operations screen has a
+"Read operations" and a "Mutating operations" section, each with its own bulk form ("Select all", "Enable selected",
+"Disable selected"); a row's checkbox belongs to its own section's form, and "Select all" ticks only that section. The
+bulk request names its group (`READ` or `MUTATE`), and the vault refuses with `INVALID_ARGUMENT` on `operationIds`,
+writing nothing, any id whose risk class is not that group, for enabling and disabling alike, so a hand-made request
+with a mixed list is refused as well; unknown ids, an empty list and a missing group are refused too. A bulk change is
+still one vault revision and one journal record and still needs the master password and the current revision
+(invariant 2). The mutating section shows an always visible warning of what enabling means; with JavaScript, its
+"Enable selected" first asks for a confirmation that lists the ticked operations with their catalog summary, then for
+the master password; without JavaScript the visible warning takes the place of the confirmation. The per-row buttons,
+"Enable all read operations" (reads only) and "Disable all operations" are unchanged; there is no "Enable all mutating
+operations" button and no mandatory "I understand" box. Rationale: the operation switch alone grants nothing, because
+the agent can trigger or stop a build only on jobs whose Job access rule grants the trigger or stop right, which is the
+real gate; the old refusal came only after the master password had been typed, so "Select all" and "Enable selected"
+always failed at the last step; keeping read and mutating bulk changes apart, enforced in the backend and not only in
+the template (AGENTS.md section 1), keeps a mutating change a deliberate act of its own, and the warnings stay visible.
+*Refined by E26:* "Enable all read operations" was removed and the "All operations" card with it.
+
+**E26. No "Enable all read operations"; the Operations screen shows two columns** (decided by the maintainer;
+`OperationsController`, `operations.html`, `fragments/operation-row.html`, `app.css`; refines E17, E25, C18, C20, C26
+and D11). The "Enable all read operations" button, its endpoint `POST /agent/operations/enable-read` (now 404 to a
+signed-in administrator) and `VaultAdminService.enableAllReadOperations` were removed, and with them
+`OperationCatalog.readOperationIds` and the journal operation `admin.operation.enable-all-read`. The mutating group
+has no such button, so the read group's was an inconsistency, and "Select all" with "Enable selected" in the Read
+section does the same in two clicks, as one vault revision and one journal record. An operation is now enabled only by
+its own switch or by a bulk form in which the administrator ticked it. "Disable all operations" stays, with its
+confirmation and master password, as a quick action at the top of the screen, outside the two sections; the "All
+operations" card is gone. The "Read operations" and "Mutating operations" sections are shown side by side as two
+columns on wide screens and stacked on narrow ones; their ids, bulk forms, the always visible mutating warning and the
+`op-<id>` link targets (E24) are unchanged.
 
 ## F. Build, packaging, runtime
 
@@ -1090,7 +1357,8 @@ definitions with the same checks as every launch and launches the draft as it is
 on the page (H23) (same number, journaled as
 `batch.launch` with `draft: true` and the draft's source); if one value fails, nothing is sent and the launch form
 opens with the stored values and the failed checks. **Grant access** proposes the allowlist rules that give the
-agent the missing rights (read for a hidden batch; read and trigger for a draft or a template): one exact rule per
+agent the missing rights (read for a hidden batch; read and trigger for a draft or a template; refined by H25: a
+grant of trigger also grants stop): one exact rule per
 job, which copies the rights, parameter constraints and note of the rule that decides about the job today (an
 existing exact rule gets the right added in place), or one `folder/**` rule for the deepest common folder, offered
 only when it gives every job the needed rights, with the number of other indexed items it would decide about.
@@ -1333,3 +1601,20 @@ lock, since the store cannot be read once locked. It is passed to the Unlock pag
 the browser that pressed Lock, because the Unlock page is visible without a session and must not tell any other
 visitor about batches. Sending while locked was considered and rejected: it would require keeping the Jenkins token
 and batch keys available after a lock, which is what the lock exists to prevent.
+
+**H25. A grant of trigger includes stop** (`io.jgw.batch.AccessGrants`, `GrantController`, `templates/jobs-grant.html`,
+`fragments/rule-form.html`, `app.js`; refines H11; decided by the maintainer). Whenever Grant access gives the agent
+the right to start builds, every rule it adds or widens also gets the stop right: a new exact or folder rule is read +
+trigger + stop (a rule copied from the rule that decides today keeps its constraints and note and gets stop), and a
+widened rule keeps its rights and adds trigger and stop. A grant for a read-only need (a launched batch the agent
+should see) still grants read only. An agent that may start a build must be able to stop it; before, the stop right
+had to be added by hand on the Job access page. The grant page says so in its context sentence and in a warning that
+is always visible. **Not changed:** what counts as missing (read, and trigger when needed; a job the agent can trigger
+but not stop is not missing and gets no Grant access prompt), existing stored rules (no upgrade or migration changes
+them; nothing gets permission automatically, AGENTS.md section 1), the rule model and the vault (trigger without stop
+stays valid), the fingerprint and the vault's check that a grant only adds rights, and the manual rule form, whose
+rights stay separate checkboxes: ticking "Start builds" also ticks "Stop builds" in the browser only, only on a change
+by the administrator (an existing rule opens unchanged), it can be unticked, and the server stores the boxes as posted.
+**Accepted:** the stop right applies to any running build of the job, not only to builds the agent started; it is
+still usable only while `builds.stop` or `batches.stop` is enabled, and within the hourly limit of trigger and stop
+calls.

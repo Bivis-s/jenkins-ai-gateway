@@ -280,7 +280,7 @@ class VaultLifecycleTest {
         assertThat(vault.status()).isEqualTo(VaultStatus.LOCKED);
         assertAllPortsLocked(vault);
         assertLocked(admin::view);
-        assertLocked(() -> admin.enableAllReadOperations(PASSWORD.toCharArray(), 1));
+        assertLocked(() -> admin.disableAllOperations(PASSWORD.toCharArray(), 1));
 
         vault.lock(); // idempotent
         assertThat(listener.events).containsExactly("unlock", "lock");

@@ -4,7 +4,6 @@ import io.jgw.core.AllowRule;
 import io.jgw.core.CancellationToken;
 import io.jgw.core.ErrorCode;
 import io.jgw.core.GatewayException;
-import io.jgw.core.HttpMethod;
 import io.jgw.core.JenkinsEndpoint;
 import io.jgw.core.JenkinsEndpointProvider;
 import io.jgw.core.JournalEntry;
@@ -21,7 +20,6 @@ import io.jgw.core.ParamType;
 import io.jgw.core.ParamValidator;
 import io.jgw.core.PolicyProvider;
 import io.jgw.core.PolicySnapshot;
-import io.jgw.core.RiskClass;
 import io.jgw.core.SecretLeakDetector;
 import io.jgw.core.SecretScanner;
 import io.jgw.core.ValidatedParams;
@@ -60,7 +58,9 @@ import tools.jackson.databind.JsonNode;
  * <ol start="3">
  *   <li>operation enabled in the current {@link PolicySnapshot} ({@code FORBIDDEN});</li>
  *   <li>HTTP method of the operation ({@code 405}); parameters: GET - strict query string, no body; POST -
- *       {@code Content-Type: application/json} only, no query string, strict JSON ({@link StrictJsonReader});
+ *       {@code Content-Type: application/json} only, no query string, strict JSON ({@link StrictJsonReader}). The
+ *       method decides this, not the risk class: a READ operation with a JSON body is checked like a mutating one
+ *       (decision C26);
  *       then {@link ParamValidator} ({@code INVALID_ARGUMENT}, {@code LIMIT_EXCEEDED} for the body size);</li>
  *   <li>job (already normalized by {@code JobName}) against the allowlist with the descriptor's permission
  *       ({@code FORBIDDEN}); the matched rule goes into the {@link OperationContext};</li>
@@ -183,6 +183,23 @@ public final class ApiPipeline {
         }
     }
 
+    /**
+     * Counts what the secret scanner withheld inside a response that was otherwise delivered (files left out of an
+     * archive, decision C16): each counts like a withheld response, also when the transfer was cut afterwards.
+     */
+    private void countNotedSecretHits(ApiCall call, Trace trace) {
+        if (trace.notes == null || call.principal() == null) {
+            return;
+        }
+        int hits = trace.notes.takeSecretHits();
+        for (int i = 0; i < Math.min(hits, SecretHitLimiter.MAX_HITS); i++) {
+            secretHits.record(call.principal().tokenId());
+        }
+        if (hits > 0) {
+            trace.important = true;
+        }
+    }
+
     /** A streamed body failed after the response was committed: the connection must be aborted. */
     static final class StreamAbortedException extends RuntimeException {
         final ErrorCode code;
@@ -237,8 +254,10 @@ public final class ApiPipeline {
                 case UnknownRoute _ -> throw new GatewayException(ErrorCode.NOT_FOUND, "Unknown API route.", null,
                         "GET /api/v1/help lists the available routes.");
             }
+            countNotedSecretHits(call, trace);
             journal.agent(call, trace.outcome(null, null));
         } catch (StreamAbortedException e) {
+            countNotedSecretHits(call, trace);
             if (e.secretWithheld) {
                 secretHits.record(call.principal().tokenId());
                 trace.important = true;
@@ -248,6 +267,7 @@ public final class ApiPipeline {
                     : "The streamed response was aborted."));
             throw e;
         } catch (GatewayException e) {
+            countNotedSecretHits(call, trace);
             if (e.secretWithheld()) {
                 secretHits.record(call.principal().tokenId());
                 trace.important = true;
@@ -292,7 +312,9 @@ public final class ApiPipeline {
         if (!request.getMethod().equals(d.method().name())) {
             throw ApiRefusal.methodNotAllowed(d.method().name(), d.fullPath());
         }
-        ValidatedParams params = d.method() == HttpMethod.GET ? readQuery(d, request) : readBody(d, request);
+        // where the parameters travel follows the method, never the risk class (decision C26): every JSON body gets the
+        // same size, depth, duplicate-key and unknown-field checks, also that of a READ operation such as batches.draft
+        ValidatedParams params = d.takesJsonBody() ? readBody(d, request) : readQuery(d, request);
         String jobKey = d.jobParam() == null ? "job" : d.jobParam();
         if (d.param(jobKey).filter(s -> s.type() == ParamType.JOB && s.repeatable() == 0).isPresent()) {
             params.job(jobKey).ifPresent(j -> trace.job = j.fullName()); // a repeated job keeps its first raw value
@@ -304,7 +326,7 @@ public final class ApiPipeline {
         if (d.jobParam() != null) {
             rule = snapshot.allowlist().require(params.job(d.jobParam()).orElseThrow(), d.requiredPermission(), d.jobParam());
         }
-        if (d.riskClass() == RiskClass.MUTATE) {
+        if (d.isMutating()) {
             // From here on a trigger/stop is an attempted mutation: always journaled individually, never summarised.
             trace.important = true;
         }
@@ -344,7 +366,7 @@ public final class ApiPipeline {
             try {
                 result = handler.execute(new OperationRequest(d, params), context);
             } catch (GatewayException e) {
-                throw afterMutation(d, mutations, screen(e, leaks, params));
+                throw afterDraftStored(d, notes, afterMutation(d, mutations, screen(e, leaks, params)));
             } finally {
                 if (!mutations.sent()) {
                     permit.refundHourly();
@@ -356,7 +378,7 @@ public final class ApiPipeline {
                 cancellation.throwIfCancelled();
             } catch (GatewayException e) {
                 if (e.code() != ErrorCode.TIMEOUT) {
-                    throw afterMutation(d, mutations, e);
+                    throw afterDraftStored(d, notes, afterMutation(d, mutations, e));
                 }
             }
             render(d, result, response, call, trace, cancellation, limits);
@@ -501,13 +523,33 @@ public final class ApiPipeline {
                 + (trigger ? "trigger" : "stop") + " POST to Jenkins was possibly sent.");
     }
 
+    /** The operation that stores a draft for review (decision C26). */
+    static final String DRAFT = "batches.draft";
+
+    /**
+     * A {@code batches.draft} call that fails after its draft was stored (the batch number is in the call's notes: the
+     * re-read for the answer failed, or the vault locked before the answer) keeps its code and message, but tells the
+     * agent that the draft exists, so a retry does not store it twice. A response withheld by the secret scanner is
+     * left as it is: it must stay identical to every other withheld response (decision C16).
+     */
+    static GatewayException afterDraftStored(OperationDescriptor d, JournalNotes notes, GatewayException e) {
+        if (!d.id().equals(DRAFT) || notes.batch().isEmpty() || e.secretWithheld()) {
+            return e;
+        }
+        long n = notes.batch().getAsLong();
+        String hint = (e.code() == ErrorCode.VAULT_LOCKED ? "Ask the administrator to unlock the gateway. " : "")
+                + "The draft was already saved as batch #" + n + " before this call failed: check batches.list "
+                + "(status DRAFT) before sending the draft again.";
+        return GatewayException.withJournalMessage(e, hint, e.journalMessage() + " The draft #" + n + " was saved.");
+    }
+
     /**
      * Best-effort raw job value for the journal of an early refusal: the first value of the job parameter in the
      * query of a GET operation, or {@code null} (POST bodies are not read before they are validated; a malformed
      * query yields {@code null}). Purely informational.
      */
     static String rawJobForJournal(OperationDescriptor d, HttpServletRequest request) {
-        if (d.method() != HttpMethod.GET || request.getQueryString() == null) {
+        if (d.takesJsonBody() || request.getQueryString() == null) {
             return null;
         }
         try {

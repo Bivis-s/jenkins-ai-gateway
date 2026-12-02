@@ -24,7 +24,8 @@ class OperationIdStabilityTest {
     static final List<String> PINNED_IDS = List.of("jobs.list", "jobs.get", "jobs.resolve", "builds.list", "builds.get",
             "builds.trigger", "builds.stop", "queue.get", "logs.get", "artifacts.list", "artifacts.download",
             "tests.get", "stages.list", "stages.log", "me.get", "me.journal", "batches.params", "batches.create",
-            "batches.list", "batches.get", "batches.rerun", "batches.stop", "batches.download", "templates.list");
+            "batches.list", "batches.get", "batches.rerun", "batches.stop", "batches.download", "templates.list",
+            "logs.download", "batches.draft");
 
     @Test
     void operationIdsAreExactlyThePinnedOnes() {
@@ -32,6 +33,30 @@ class OperationIdStabilityTest {
                 .as("Removing or renaming an operation id bricks every vault that has it enabled: add a vault "
                         + "migration first. Adding an id: update this list (the new operation must start disabled).")
                 .containsExactlyInAnyOrderElementsOf(PINNED_IDS);
+    }
+
+    /**
+     * Adding an id needs no vault migration: a vault written before the id existed (here: every other operation
+     * enabled, as after enabling every read and every mutating one) still decodes, and the new
+     * operation is disabled in it (decision D11 for logs.download, C26 for batches.draft).
+     */
+    @Test
+    void aVaultWrittenBeforeANewIdExistedKeepsTheNewOperationDisabled() {
+        for (List<String> added : List.of(List.of("logs.download"), List.of("batches.draft"),
+                List.of("logs.download", "batches.draft"))) {
+            Set<String> before = new java.util.HashSet<>(OperationCatalog.ids());
+            before.removeAll(added);
+            VaultContents old = new VaultContents(new PolicySnapshot(7, before, Allowlist.empty(), Limits.defaults()),
+                    null, List.of(), new byte[VaultCrypto.KEY_BYTES], new byte[VaultCrypto.KEY_BYTES],
+                    GatewaySettings.defaults());
+            byte[] json = PayloadCodec.encode(old);
+            PolicySnapshot decoded = PayloadCodec.decode(json).policy();
+            assertThat(decoded.enabledOperations()).as(added.toString()).containsExactlyInAnyOrderElementsOf(before);
+            for (String id : added) {
+                assertThat(new String(json, StandardCharsets.UTF_8)).as(id).doesNotContain("\"" + id + "\"");
+                assertThat(decoded.isEnabled(id)).as(id).isFalse();
+            }
+        }
     }
 
     @Test

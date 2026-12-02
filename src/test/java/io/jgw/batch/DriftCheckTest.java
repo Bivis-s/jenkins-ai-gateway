@@ -8,7 +8,6 @@ import io.jgw.core.JobName;
 import io.jgw.core.ParamDefinition;
 import io.jgw.core.ParamKind;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -217,7 +216,7 @@ class DriftCheckTest {
         DriftReport report = new DriftReport(41, Instant.parse("2030-01-01T10:00:00Z"), List.of(a, b, gone));
         assertThat(report.isEmpty()).isFalse();
         assertThat(report.changeCount()).isEqualTo(3);
-        assertThat(report.summary(ZoneOffset.UTC)).isEqualTo("3 changes in Jenkins since batch #41 (2030-01-01 10:00)");
+        assertThat(report.summary()).isEqualTo("3 changes in Jenkins since batch #41 (2030-01-01 10:00 UTC)");
         assertThat(report.changedJobs()).containsExactly(JOB, JobName.parse("team/gone"));
         assertThat(report.run(2)).contains(b);
     }

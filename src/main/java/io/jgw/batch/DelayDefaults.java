@@ -25,11 +25,11 @@ public record DelayDefaults(int thresholdRuns, int delaySeconds) {
      */
     public DelayDefaults {
         if (!validThreshold(thresholdRuns)) {
-            throw GatewayException.invalidArgument("delayThresholdRuns", "The number of runs from which a delay is "
-                    + "proposed must be between " + MIN_THRESHOLD_RUNS + " and " + MAX_THRESHOLD_RUNS + ".");
+            throw GatewayException.invalidArgument("delayThresholdRuns", "\"Suggest a delay for batches with at least\" "
+                    + "must be between " + MIN_THRESHOLD_RUNS + " and " + MAX_THRESHOLD_RUNS + " runs.");
         }
         if (!validDelay(delaySeconds)) {
-            throw GatewayException.invalidArgument("defaultDelaySeconds", "The default delay between runs must be "
+            throw GatewayException.invalidArgument("defaultDelaySeconds", "\"Suggested delay\" must be "
                     + "between " + NewBatch.MIN_DELAY_SECONDS + " and " + NewBatch.MAX_DELAY_SECONDS + " seconds.");
         }
     }

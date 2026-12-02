@@ -92,6 +92,7 @@ public class BatchesDownloadHandler extends BatchOperationHandler {
     }
 
     private void record(JournalNotes notes, BatchRecord b, ArchiveResult r) {
+        notes.secretHits(r.secretHits());
         try {
             notes.details(new JournalEntry.Sensitive(Map.of(), null, journal.downloadDocument(b, r)));
         } catch (RuntimeException e) {

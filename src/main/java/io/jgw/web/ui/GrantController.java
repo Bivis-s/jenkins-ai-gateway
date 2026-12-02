@@ -30,7 +30,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 /**
  * "Grant access" (decision H11): proposes the allowlist rules that give the agent the rights it lacks on the jobs of a
  * batch (read; read and trigger for a draft), of a template (read and trigger) or on given jobs, and adds the chosen
- * option. This is a policy change: it needs the master password every time and the form's vault revision; the launch
+ * option. The stop right is granted together with trigger (decision H25). This is a policy change: it needs the master password every time and the form's vault revision; the launch
  * confirmation window never applies. The proposal is computed again from the current allowlist when the form is
  * posted, and the posted fingerprint must match, so exactly the rules shown are stored. The vault checks again that a
  * new rule keeps the parameter constraints of the rule it takes over from ({@code VaultAdminService.addRules}).
@@ -64,6 +64,9 @@ public class GrantController {
     /** One option as the page shows it. */
     public record OptionView(AccessGrants.Option option, String title, List<RuleView> rules) {
     }
+
+    /** Added to the context of a trigger need: what is granted besides what is missing (decision H25). */
+    static final String STOP_WITH_TRIGGER = " The stop right is granted with trigger so that it can stop what it starts.";
 
     /** What the agent needs and why. */
     private record Request(String context, List<AccessGrants.Need> needs, String back) {
@@ -182,6 +185,7 @@ public class GrantController {
         model.addAttribute("back", req.back());
         model.addAttribute("needs", req.needs());
         model.addAttribute("missing", proposal.missing());
+        model.addAttribute("grantsStop", proposal.missing().stream().anyMatch(AccessGrants.Need::trigger));
         model.addAttribute("options", options);
         model.addAttribute("revision", view.revision());
         model.addAttribute("batchParam", batch);
@@ -212,7 +216,8 @@ public class GrantController {
                 needs.add(new AccessGrants.Need(r.job(), b.isDraft()));
             }
             return new Request((b.isDraft() ? "Draft #" : "Batch #") + batch + ": the agent needs "
-                    + (b.isDraft() ? "read and trigger rights to launch it." : "read rights to see it."), needs,
+                    + (b.isDraft() ? "read and trigger rights to launch it." + STOP_WITH_TRIGGER
+                    : "read rights to see it."), needs,
                     "/batches/" + batch);
         }
         if (template != null) {
@@ -224,8 +229,8 @@ public class GrantController {
             for (JobName j : t.jobs()) {
                 needs.add(new AccessGrants.Need(j, true));
             }
-            return new Request("Template " + t.name() + ": the agent needs read and trigger rights to launch it.", needs,
-                    "/templates");
+            return new Request("Template " + t.name() + ": the agent needs read and trigger rights to launch it."
+                    + STOP_WITH_TRIGGER, needs, "/templates");
         }
         if (jobs.size() > MAX_JOBS) {
             throw GatewayException.invalidArgument("job", "At most " + MAX_JOBS + " jobs.");
@@ -234,8 +239,8 @@ public class GrantController {
         for (String j : jobs) {
             needs.add(new AccessGrants.Need(JobName.parse(j, "job"), trigger));
         }
-        return new Request("The agent needs " + (trigger ? "read and trigger rights" : "read rights") + " on these jobs.",
-                needs, "/agent/access");
+        return new Request("The agent needs " + (trigger ? "read and trigger rights" : "read rights") + " on these jobs."
+                + (trigger ? STOP_WITH_TRIGGER : ""), needs, "/agent/access");
     }
 
     private static String subject(Long batch, Long template) {

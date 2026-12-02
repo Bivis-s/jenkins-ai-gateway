@@ -320,7 +320,8 @@ class UiJobBrowserTest extends UiTestBase {
         vault.addRule(PASSWORD.toCharArray(), revision(), AllowRule.of("typo/**", true, false, false));
         try {
             String jobs = flat(page(admin, "/agent/access"));
-            assertThat(jobs).contains("<h1 class=\"h3 mb-3\">Job access</h1>").contains("This controls what the agent "
+            assertThat(jobs).contains("<a class=\"nav-link active\" aria-current=\"page\" href=\"/agent/access\">Job access</a>")
+                    .contains("This controls what the agent "
                     + "can do. What you see on the home screen is set in <a href=\"/settings/display\">Settings → Job "
                     + "display</a>.").contains("Count matching Jenkins items");
             String inline = flat(page(admin, "/agent/access?coverage=true"));

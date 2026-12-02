@@ -4,8 +4,13 @@
 <!--/* Fields of an allowlist rule form; ${form} is a JobsController.RuleForm, ${rightNotes} a JobsController.RightNotes.
      "Allow" / "Hide these jobs from the agent" is decided on the server (JobsController.RuleForm.toRule): "Hide" stores
      the rule without rights whatever boxes are ticked. Without JavaScript the rights stay visible; app.js hides them
-     while "Hide" is chosen. Longer explanations sit behind a "?" (<details class="help">); the trigger and stop
-     warnings are always visible. */-->
+     while "Hide" is chosen. Ticking "Start builds" also ticks "Stop builds" in the browser (app.js, data-also-check;
+     decision H25); the server stores the boxes as posted, so trigger without stop stays possible. Longer explanations
+     sit behind a "?" (<details class="help">); the trigger and stop warnings are always visible.
+     A readable "**" (all jobs) needs the separate confirmation allJobsConfirmed (decision B8), checked by the vault. With
+     JavaScript app.js asks for it in a dialog built from #all-jobs-dialog-template on every submit, before the master
+     password; the inline checkbox is then hidden. Without JavaScript the warning and the checkbox are shown when the
+     submitted form saves a readable "**" or the vault refused it for lack of the confirmation. */-->
 <div th:fragment="fields">
     <div class="mb-3">
         <label for="pattern" class="form-label">Jobs</label>
@@ -13,7 +18,8 @@
                placeholder="team/service/main or team/**" th:value="${form.pattern()}" aria-describedby="pattern-hint"
                th:classappend="${error != null and error.is('pattern')} ? 'is-invalid'">
         <div class="form-text" id="pattern-hint">A job's full name, or a folder followed by <code>/**</code> for
-            everything in it, for example <code>team/service/main</code> or <code>team/**</code>.</div>
+            everything in it, for example <code>team/service/main</code> or <code>team/**</code>. <code>**</code> alone
+            means all jobs and needs a separate confirmation.</div>
         <details class="help" id="help-pattern">
             <summary aria-label="Help: how jobs are named and which rule wins" title="How jobs are named and which rule wins">?</summary>
             <div th:replace="~{fragments/rule-form :: syntax}"></div>
@@ -47,6 +53,7 @@
         </div>
         <div class="form-check">
             <input class="form-check-input" type="checkbox" id="trigger" name="trigger" value="true" th:checked="${form.trigger()}"
+                   data-also-check="stop" aria-describedby="stop-with-trigger-hint"
                    th:classappend="${error != null and error.is('rights')} ? 'is-invalid'">
             <label class="form-check-label" for="trigger">Start builds (trigger)</label>
             <span th:if="${rightNotes.triggerDisabled()}" class="small text-warning-emphasis ms-1" id="trigger-note"><a
@@ -60,11 +67,36 @@
                     th:href="@{/agent/operations} + '#op-builds.stop'">builds.stop is disabled</a></span>
         </div>
         <div class="form-text">"Start builds" and "Stop builds" require "See jobs and builds".</div>
+        <div class="form-text" id="stop-with-trigger-hint">Stop is ticked together with Start; untick it if the agent
+            must not stop builds.</div>
     </div>
     <div class="alert alert-warning small py-2">
         <strong>Start builds (trigger):</strong> <span th:text="${triggerWarning}">warning</span>
         <strong>Stop builds (stop):</strong> stops any running build of the job, including builds the agent did not start.
     </div>
+    <div th:if="${form.allJobs() or (error != null and error.is('allJobsConfirmed'))}"
+         class="alert alert-danger small py-2" id="all-jobs-inline" role="alert">
+        <th:block th:replace="~{fragments/rule-form :: allJobsWarning}"></th:block>
+        <div class="form-check mt-2 all-jobs-check">
+            <input class="form-check-input" type="checkbox" id="allJobsConfirmed" name="allJobsConfirmed" value="true"
+                   th:classappend="${error != null and error.is('allJobsConfirmed')} ? 'is-invalid'">
+            <label class="form-check-label fw-semibold" for="allJobsConfirmed">I understand: give the agent access to
+                all Jenkins jobs, now and in the future.</label>
+        </div>
+    </div>
+    <template id="all-jobs-dialog-template">
+        <div class="card-body">
+            <h2 class="h6 mb-2" id="all-jobs-dialog-title">Give the agent access to ALL Jenkins jobs?</h2>
+            <div class="alert alert-danger small py-2 mb-2" id="all-jobs-dialog-warning">
+                <th:block th:replace="~{fragments/rule-form :: allJobsWarning}"></th:block>
+            </div>
+            <p class="small mb-0">Rights of this rule: <strong data-all-jobs-rights>read</strong></p>
+            <div class="d-flex justify-content-end gap-2 mt-3">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-all-jobs-cancel>Cancel</button>
+                <button type="submit" class="btn btn-danger btn-sm" id="all-jobs-dialog-ok">Allow all jobs</button>
+            </div>
+        </div>
+    </template>
     <div class="mb-3">
         <label for="constraints" class="form-label">Allowed parameter values (optional)</label>
         <textarea id="constraints" name="constraints" class="form-control mono" rows="3" aria-describedby="constraints-hint"
@@ -96,12 +128,28 @@
         <li><code>a/b/c</code> matches exactly that job.</li>
         <li><code>a/b/**</code> matches every job below folder <code>a/b</code> at any depth, but not the folder
             <code>a/b</code> itself.</li>
-        <li>No other wildcards and no regular expressions.</li>
+        <li><code>**</code> alone matches every job and folder, including top-level ones and those created later.
+            Saving it with rights needs a separate confirmation.</li>
+        <li>No other wildcards (<code>*</code>, <code>a/**/b</code>, <code>**/b</code>) and no regular expressions.</li>
     </ul>
     <p class="mb-0"><strong>Most specific rule wins:</strong> an exact name beats a folder, a deeper folder beats a
-        higher one. Rights are not combined across rules. A job without a matching rule is invisible to the agent.
+        higher one, and <code>**</code> loses to every other rule. Rights are not combined across rules. A job without a matching rule is invisible to the agent.
         At most 200 rules.</p>
 </div>
+
+<!--/* The warning for a readable "**" rule (decision B8): shown inline and in the confirmation dialog, never behind a
+     "?". app.js hides the paragraphs of rights the rule does not have, in the dialog only. */-->
+<th:block th:fragment="allJobsWarning">
+    <p class="mb-1" data-all-jobs-warning><strong>This rule gives the agent access to ALL Jenkins jobs, now and in the
+        future,</strong> within the rights of the Jenkins user whose token the gateway uses. New jobs and folders are
+        included automatically.</p>
+    <p class="mb-1" data-all-jobs-right="trigger"><strong>With the trigger right</strong> the agent can start any of
+        them: a build runs whatever the job does, including deploy and administrative jobs.</p>
+    <p class="mb-1" data-all-jobs-right="stop"><strong>With the stop right</strong> the agent can stop any running
+        build, including builds it did not start.</p>
+    <p class="mb-0">Every more specific rule still decides about its own jobs: prefer narrower rules, and add "Hide"
+        rules for folders and jobs the agent must not see.</p>
+</th:block>
 
 <!--/* What "Hide these jobs from the agent" does (behind the "?" next to the choice). */-->
 <div th:fragment="exclusions" class="help-body small" id="rule-exclusion-note">
